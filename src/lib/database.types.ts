@@ -1,0 +1,447 @@
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[];
+
+export type Database = {
+  public: {
+    Tables: {
+      profiles: {
+        Row: {
+          id: string;
+          username: string;
+          display_name: string;
+          avatar_url: string | null;
+          banner_url: string | null;
+          image_crops: Json;
+          status: string;
+          pronouns: string | null;
+          birthday: string | null;
+          discord_tag: string | null;
+          bio: string;
+          custom_html_css: string;
+          updated_at: string;
+        };
+        Insert: {
+          id: string;
+          username: string;
+          display_name?: string;
+          avatar_url?: string | null;
+          banner_url?: string | null;
+          image_crops?: Json;
+          status?: string;
+          pronouns?: string | null;
+          birthday?: string | null;
+          discord_tag?: string | null;
+          bio?: string;
+          custom_html_css?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          username?: string;
+          display_name?: string;
+          avatar_url?: string | null;
+          banner_url?: string | null;
+          image_crops?: Json;
+          status?: string;
+          pronouns?: string | null;
+          birthday?: string | null;
+          discord_tag?: string | null;
+          bio?: string;
+          custom_html_css?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      rpgs: {
+        Row: {
+          id: string;
+          user_id: string;
+          title: string;
+          folder_name: string;
+          cover_url: string | null;
+          banner_url: string | null;
+          description: string;
+          visibility: "public" | "private";
+          age_rating: "SFW" | "NSFW";
+          roles_public: boolean;
+          allow_frames: boolean;
+          info_html: string;
+          image_crops: Json;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          title: string;
+          folder_name?: string;
+          cover_url?: string | null;
+          banner_url?: string | null;
+          description?: string;
+          visibility?: "public" | "private";
+          age_rating?: "SFW" | "NSFW";
+          roles_public?: boolean;
+          allow_frames?: boolean;
+          info_html?: string;
+          image_crops?: Json;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          title?: string;
+          folder_name?: string;
+          cover_url?: string | null;
+          banner_url?: string | null;
+          description?: string;
+          visibility?: "public" | "private";
+          age_rating?: "SFW" | "NSFW";
+          roles_public?: boolean;
+          allow_frames?: boolean;
+          info_html?: string;
+          image_crops?: Json;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      characters: {
+        Row: {
+          id: string;
+          user_id: string;
+          name: string;
+          title: string;
+          main_image_url: string | null;
+          avatar_url: string | null;
+          image_crops: Json;
+          age: string;
+          gender: string;
+          accent_color: string;
+          writing_style: string;
+          is_open: boolean;
+          html_bio: string;
+          bio: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          name: string;
+          title?: string;
+          main_image_url?: string | null;
+          avatar_url?: string | null;
+          image_crops?: Json;
+          age?: string;
+          gender?: string;
+          accent_color?: string;
+          writing_style?: string;
+          is_open?: boolean;
+          html_bio?: string;
+          bio?: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          name?: string;
+          title?: string;
+          main_image_url?: string | null;
+          avatar_url?: string | null;
+          image_crops?: Json;
+          age?: string;
+          gender?: string;
+          accent_color?: string;
+          writing_style?: string;
+          is_open?: boolean;
+          html_bio?: string;
+          bio?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      frames: {
+        Row: {
+          id: string;
+          user_id: string;
+          name: string;
+          html_template: string;
+          preview_url: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          name: string;
+          html_template?: string;
+          preview_url?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          name?: string;
+          html_template?: string;
+          preview_url?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      rpg_posts: {
+        Row: {
+          id: string;
+          rpg_id: string;
+          user_id: string;
+          character_id: string | null;
+          frame_id: string | null;
+          content: string;
+          rendered_html: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          rpg_id: string;
+          user_id: string;
+          character_id?: string | null;
+          frame_id?: string | null;
+          content: string;
+          rendered_html?: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          rpg_id?: string;
+          user_id?: string;
+          character_id?: string | null;
+          frame_id?: string | null;
+          content?: string;
+          rendered_html?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      rpg_members: {
+        Row: {
+          rpg_id: string;
+          user_id: string;
+          created_at: string;
+        };
+        Insert: {
+          rpg_id: string;
+          user_id: string;
+          created_at?: string;
+        };
+        Update: {
+          rpg_id?: string;
+          user_id?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      rpg_roles: {
+        Row: {
+          id: string;
+          rpg_id: string;
+          user_id: string;
+          character_id: string | null;
+          name: string;
+          title: string;
+          main_image_url: string | null;
+          avatar_url: string | null;
+          image_crops: Json;
+          age: string;
+          gender: string;
+          accent_color: string;
+          writing_style: string;
+          html_bio: string;
+          bio: string;
+          is_open: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          rpg_id: string;
+          user_id: string;
+          character_id?: string | null;
+          name: string;
+          title?: string;
+          main_image_url?: string | null;
+          avatar_url?: string | null;
+          image_crops?: Json;
+          age?: string;
+          gender?: string;
+          accent_color?: string;
+          writing_style?: string;
+          html_bio?: string;
+          bio?: string;
+          is_open?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          rpg_id?: string;
+          user_id?: string;
+          character_id?: string | null;
+          name?: string;
+          title?: string;
+          main_image_url?: string | null;
+          avatar_url?: string | null;
+          image_crops?: Json;
+          age?: string;
+          gender?: string;
+          accent_color?: string;
+          writing_style?: string;
+          html_bio?: string;
+          bio?: string;
+          is_open?: boolean;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      rpg_chapters: {
+        Row: {
+          id: string;
+          rpg_id: string;
+          user_id: string;
+          title: string;
+          description: string;
+          position: number;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          rpg_id: string;
+          user_id: string;
+          title: string;
+          description?: string;
+          position?: number;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          rpg_id?: string;
+          user_id?: string;
+          title?: string;
+          description?: string;
+          position?: number;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      rpg_ooc_messages: {
+        Row: {
+          id: string;
+          rpg_id: string;
+          user_id: string;
+          content: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          rpg_id: string;
+          user_id: string;
+          content: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          rpg_id?: string;
+          user_id?: string;
+          content?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      messages: {
+        Row: {
+          id: string;
+          sender_id: string;
+          receiver_id: string;
+          content: string;
+          created_at: string;
+          read_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          sender_id: string;
+          receiver_id: string;
+          content: string;
+          created_at?: string;
+          read_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          sender_id?: string;
+          receiver_id?: string;
+          content?: string;
+          created_at?: string;
+          read_at?: string | null;
+        };
+        Relationships: [];
+      };
+      friendships: {
+        Row: {
+          user_id: string;
+          friend_id: string;
+          is_favorite: boolean;
+          created_at: string;
+        };
+        Insert: {
+          user_id: string;
+          friend_id: string;
+          is_favorite?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          friend_id?: string;
+          is_favorite?: boolean;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      bulletin_posts: {
+        Row: {
+          id: string;
+          user_id: string;
+          title: string;
+          category: "SFW" | "NSFW" | "PWP";
+          rpg_id: string | null;
+          preview_url: string | null;
+          image_crops: Json;
+          content: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          title: string;
+          category: "SFW" | "NSFW" | "PWP";
+          rpg_id?: string | null;
+          preview_url?: string | null;
+          image_crops?: Json;
+          content?: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          title?: string;
+          category?: "SFW" | "NSFW" | "PWP";
+          rpg_id?: string | null;
+          preview_url?: string | null;
+          image_crops?: Json;
+          content?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+    };
+    Views: Record<string, never>;
+    Functions: Record<string, never>;
+    Enums: Record<string, never>;
+    CompositeTypes: Record<string, never>;
+  };
+};
