@@ -111,12 +111,6 @@ const INITIAL_DASHBOARD_NEWS: DashboardNews[] = [
   { id: "update-5", title: "Schreibe deine Regeln", date: "28. Dezember 2026", text: "Nutze die Administration, um deine RPG-Welt und ihre Kapitel zu gestalten." },
 ];
 
-const FALLBACK_COMMUNITY_GROUPS: CommunityGroupRow[] = [
-  { id: "10000000-0000-4000-8000-000000000001", owner_id: null, name: "Community Q&A", color: "#60a5fa", is_public: true, is_system: true, created_at: "2026-01-01T00:00:00.000Z" },
-  { id: "10000000-0000-4000-8000-000000000002", owner_id: null, name: "Plauderecke / Laberchat", color: "#f472b6", is_public: true, is_system: true, created_at: "2026-01-01T00:00:00.000Z" },
-  { id: "10000000-0000-4000-8000-000000000003", owner_id: null, name: "RPG-Ideenbörse", color: "#34d399", is_public: true, is_system: true, created_at: "2026-01-01T00:00:00.000Z" },
-];
-
 type DirectoryProfile = Pick<
   ProfileRow,
   "id" | "username" | "display_name" | "avatar_url" | "status"
@@ -1424,7 +1418,7 @@ export default function Home() {
   const [directoryProfiles, setDirectoryProfiles] = useState<DirectoryProfile[]>([]);
   const [friendships, setFriendships] = useState<FriendshipRow[]>([]);
   const [inboxMessages, setInboxMessages] = useState<MessageRow[]>([]);
-  const [communityGroups, setCommunityGroups] = useState<CommunityGroupRow[]>(FALLBACK_COMMUNITY_GROUPS);
+  const [communityGroups, setCommunityGroups] = useState<CommunityGroupRow[]>([]);
   const [communityMessages, setCommunityMessages] = useState<CommunityGroupMessageRow[]>([]);
   const [activeCommunityGroupId, setActiveCommunityGroupId] = useState<string | null>(null);
   const [showCreateGroup, setShowCreateGroup] = useState(false);
@@ -1985,13 +1979,11 @@ export default function Home() {
         ]);
         if (!active) return;
         if (groupsResult.error) {
-          const missingSchema = /Could not find the table|relation .* does not exist/i.test(groupsResult.error.message);
-          setCommunityError(missingSchema ? "" : groupsResult.error.message);
-          setCommunityGroups(FALLBACK_COMMUNITY_GROUPS);
+          setCommunityError(groupsResult.error.message);
+          setCommunityGroups([]);
         } else {
           const loaded = groupsResult.data ?? [];
-          const ids = new Set(loaded.map((group) => group.id));
-          setCommunityGroups([...loaded, ...FALLBACK_COMMUNITY_GROUPS.filter((group) => !ids.has(group.id))]);
+          setCommunityGroups(loaded);
         }
         if (!messagesResult.error) {
           setCommunityMessages(messagesResult.data ?? []);
@@ -2001,9 +1993,8 @@ export default function Home() {
         }
       } catch (error: unknown) {
         if (!active) return;
-        setCommunityGroups(FALLBACK_COMMUNITY_GROUPS);
-        const message = error instanceof Error ? error.message : "Community-Gruppen konnten nicht geladen werden.";
-        setCommunityError(/Could not find the table|relation .* does not exist/i.test(message) ? "" : message);
+        setCommunityGroups([]);
+        setCommunityError(error instanceof Error ? error.message : "Unbekannter Supabase-Fehler beim Laden der Community-Gruppen.");
       }
     };
 
@@ -3267,13 +3258,13 @@ export default function Home() {
         .select()
         .single();
       if (error) {
-        setCommunityError(`Nachricht konnte nicht gesendet werden: ${error.message}`);
+        setCommunityError(error.message);
         return;
       }
       setCommunityMessages((current) => [data, ...current]);
       setCommunityDraft("");
     } catch (error: unknown) {
-      setCommunityError(error instanceof Error ? `Nachricht konnte nicht gesendet werden: ${error.message}` : "Die Nachricht konnte nicht gesendet werden.");
+      setCommunityError(error instanceof Error ? error.message : "Unbekannter Supabase-Fehler beim Senden der Nachricht.");
     } finally {
       setCommunitySaving(false);
     }
