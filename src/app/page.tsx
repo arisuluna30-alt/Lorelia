@@ -1985,7 +1985,8 @@ export default function Home() {
         ]);
         if (!active) return;
         if (groupsResult.error) {
-          setCommunityError(groupsResult.error.message);
+          const missingSchema = /Could not find the table|relation .* does not exist/i.test(groupsResult.error.message);
+          setCommunityError(missingSchema ? "" : groupsResult.error.message);
           setCommunityGroups(FALLBACK_COMMUNITY_GROUPS);
         } else {
           const loaded = groupsResult.data ?? [];
@@ -1995,12 +1996,14 @@ export default function Home() {
         if (!messagesResult.error) {
           setCommunityMessages(messagesResult.data ?? []);
         } else if (!groupsResult.error) {
-          setCommunityError(messagesResult.error.message);
+          const missingSchema = /Could not find the table|relation .* does not exist/i.test(messagesResult.error.message);
+          setCommunityError(missingSchema ? "" : messagesResult.error.message);
         }
       } catch (error: unknown) {
         if (!active) return;
         setCommunityGroups(FALLBACK_COMMUNITY_GROUPS);
-        setCommunityError(error instanceof Error ? error.message : "Community-Gruppen konnten nicht geladen werden.");
+        const message = error instanceof Error ? error.message : "Community-Gruppen konnten nicht geladen werden.";
+        setCommunityError(/Could not find the table|relation .* does not exist/i.test(message) ? "" : message);
       }
     };
 
@@ -3263,11 +3266,14 @@ export default function Home() {
         .insert({ group_id: activeCommunityGroupId, user_id: userId, content })
         .select()
         .single();
-      if (error) throw error;
+      if (error) {
+        setCommunityError(`Nachricht konnte nicht gesendet werden: ${error.message}`);
+        return;
+      }
       setCommunityMessages((current) => [data, ...current]);
       setCommunityDraft("");
     } catch (error: unknown) {
-      setCommunityError(error instanceof Error ? error.message : "Die Nachricht konnte nicht gesendet werden.");
+      setCommunityError(error instanceof Error ? `Nachricht konnte nicht gesendet werden: ${error.message}` : "Die Nachricht konnte nicht gesendet werden.");
     } finally {
       setCommunitySaving(false);
     }
