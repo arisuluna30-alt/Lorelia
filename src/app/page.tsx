@@ -89,7 +89,15 @@ type RpgMemberRow = Database["public"]["Tables"]["rpg_members"]["Row"];
 type RpgRoleRow = Database["public"]["Tables"]["rpg_roles"]["Row"];
 type RpgChapterRow = Database["public"]["Tables"]["rpg_chapters"]["Row"];
 type RpgOocMessageRow = Database["public"]["Tables"]["rpg_ooc_messages"]["Row"];
+type CommunityGroupRow = Database["public"]["Tables"]["community_groups"]["Row"];
+type CommunityGroupMessageRow = Database["public"]["Tables"]["community_group_messages"]["Row"];
 type BulletinPostRow = Database["public"]["Tables"]["bulletin_posts"]["Row"];
+const FALLBACK_COMMUNITY_GROUPS: CommunityGroupRow[] = [
+  { id: "10000000-0000-4000-8000-000000000001", owner_id: null, name: "Community Q&A", color: "#60a5fa", is_public: true, is_system: true, created_at: "2026-01-01T00:00:00.000Z" },
+  { id: "10000000-0000-4000-8000-000000000002", owner_id: null, name: "Plauderecke / Laberchat", color: "#f472b6", is_public: true, is_system: true, created_at: "2026-01-01T00:00:00.000Z" },
+  { id: "10000000-0000-4000-8000-000000000003", owner_id: null, name: "RPG-Ideenbörse", color: "#34d399", is_public: true, is_system: true, created_at: "2026-01-01T00:00:00.000Z" },
+];
+
 type DirectoryProfile = Pick<
   ProfileRow,
   "id" | "username" | "display_name" | "avatar_url" | "status"
@@ -1396,6 +1404,17 @@ export default function Home() {
   const [directoryProfiles, setDirectoryProfiles] = useState<DirectoryProfile[]>([]);
   const [friendships, setFriendships] = useState<FriendshipRow[]>([]);
   const [inboxMessages, setInboxMessages] = useState<MessageRow[]>([]);
+  const [communityGroups, setCommunityGroups] = useState<CommunityGroupRow[]>(FALLBACK_COMMUNITY_GROUPS);
+  const [communityMessages, setCommunityMessages] = useState<CommunityGroupMessageRow[]>([]);
+  const [activeCommunityGroupId, setActiveCommunityGroupId] = useState<string | null>(null);
+  const [showCreateGroup, setShowCreateGroup] = useState(false);
+  const [newGroupName, setNewGroupName] = useState("");
+  const [newGroupColor, setNewGroupColor] = useState("#60a5fa");
+  const [newGroupPublic, setNewGroupPublic] = useState(true);
+  const [newGroupMemberIds, setNewGroupMemberIds] = useState<string[]>([]);
+  const [communityDraft, setCommunityDraft] = useState("");
+  const [communitySaving, setCommunitySaving] = useState(false);
+  const [communityError, setCommunityError] = useState("");
   const [activeChatProfile, setActiveChatProfile] =
     useState<DirectoryProfile | null>(null);
   const [threadMessages, setThreadMessages] = useState<MessageRow[]>([]);
@@ -1925,6 +1944,46 @@ export default function Home() {
       window.clearInterval(intervalId);
     };
   }, [activeRpgId, activeRpgSubtab, userId]);
+
+  useEffect(() => {
+    if (!supabase || !userId) return;
+
+    const client = supabase;
+    let active = true;
+    const loadCommunityGroups = async () => {
+      try {
+        const [groupsResult, messagesResult] = await Promise.all([
+          client.from("community_groups").select("*").order("is_system", { ascending: false }).order("created_at", { ascending: true }),
+          client.from("community_group_messages").select("*").order("created_at", { ascending: false }).limit(500),
+        ]);
+        if (!active) return;
+        if (groupsResult.error) {
+          setCommunityError(groupsResult.error.message);
+          setCommunityGroups(FALLBACK_COMMUNITY_GROUPS);
+        } else {
+          const loaded = groupsResult.data ?? [];
+          const ids = new Set(loaded.map((group) => group.id));
+          setCommunityGroups([...loaded, ...FALLBACK_COMMUNITY_GROUPS.filter((group) => !ids.has(group.id))]);
+        }
+        if (!messagesResult.error) {
+          setCommunityMessages(messagesResult.data ?? []);
+        } else if (!groupsResult.error) {
+          setCommunityError(messagesResult.error.message);
+        }
+      } catch (error: unknown) {
+        if (!active) return;
+        setCommunityGroups(FALLBACK_COMMUNITY_GROUPS);
+        setCommunityError(error instanceof Error ? error.message : "Community-Gruppen konnten nicht geladen werden.");
+      }
+    };
+
+    void loadCommunityGroups();
+    const intervalId = window.setInterval(() => void loadCommunityGroups(), 15000);
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+    };
+  }, [userId]);
 
   useEffect(() => {
     if (!supabase || !userId) return;
@@ -3110,6 +3169,83 @@ export default function Home() {
     void persistFriendship(profile, true, !existing?.is_favorite);
   };
 
+  const openCommunityGroup = (groupId: string) => {
+    setActiveCommunityGroupId(groupId);
+    setActiveChatProfile(null);
+    setCommunityDraft("");
+    setCommunityError("");
+  };
+
+  const createCommunityGroup = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const name = newGroupName.trim();
+    if (!name) {
+      setCommunityError("Bitte gib der Gruppe einen Namen.");
+      return;
+    }
+    if (!supabase || !userId) {
+      setCommunityError("Zum Erstellen ist eine aktive Anmeldung erforderlich.");
+      return;
+    }
+
+    setCommunitySaving(true);
+    setCommunityError("");
+    try {
+      const { data, error } = await supabase
+        .from("community_groups")
+        .insert({ owner_id: userId, name, color: newGroupColor, is_public: newGroupPublic, is_system: false })
+        .select()
+        .single();
+      if (error) throw error;
+
+      if (!newGroupPublic && newGroupMemberIds.length > 0) {
+        const { error: memberError } = await supabase
+          .from("community_group_members")
+          .insert(newGroupMemberIds.map((memberId) => ({ group_id: data.id, user_id: memberId })));
+        if (memberError) throw memberError;
+      }
+
+      setCommunityGroups((current) => [data, ...current]);
+      setNewGroupName("");
+      setNewGroupColor("#60a5fa");
+      setNewGroupPublic(true);
+      setNewGroupMemberIds([]);
+      setShowCreateGroup(false);
+      setActiveCommunityGroupId(data.id);
+    } catch (error: unknown) {
+      setCommunityError(error instanceof Error ? error.message : "Die Gruppe konnte nicht erstellt werden.");
+    } finally {
+      setCommunitySaving(false);
+    }
+  };
+
+  const sendCommunityMessage = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const content = communityDraft.trim();
+    if (!content || !activeCommunityGroupId) return;
+    if (!supabase || !userId) {
+      setCommunityError("Zum Senden ist eine aktive Anmeldung erforderlich.");
+      return;
+    }
+
+    setCommunitySaving(true);
+    setCommunityError("");
+    try {
+      const { data, error } = await supabase
+        .from("community_group_messages")
+        .insert({ group_id: activeCommunityGroupId, user_id: userId, content })
+        .select()
+        .single();
+      if (error) throw error;
+      setCommunityMessages((current) => [data, ...current]);
+      setCommunityDraft("");
+    } catch (error: unknown) {
+      setCommunityError(error instanceof Error ? error.message : "Die Nachricht konnte nicht gesendet werden.");
+    } finally {
+      setCommunitySaving(false);
+    }
+  };
+
   const openChat = (profile: DirectoryProfile) => {
     setActiveChatProfile(profile);
     setThreadMessages([]);
@@ -3452,6 +3588,11 @@ export default function Home() {
       });
     }
   }
+  const activeCommunityGroup = communityGroups.find((group) => group.id === activeCommunityGroupId);
+  const activeCommunityMessages = communityMessages
+    .filter((message) => message.group_id === activeCommunityGroupId)
+    .slice()
+    .reverse();
   const visibleConversations =
     activeMessageTab === "Einzelchats"
       ? [...conversationSummaries.values()]
@@ -5349,7 +5490,72 @@ export default function Home() {
 
             {activeTab === "messages" && (
               <div className="mx-auto max-w-[1100px]">
-                {activeChatProfile ? (
+                {activeCommunityGroup ? (
+                  <section className={`${raised} flex min-h-[70vh] flex-col`}>
+                    <header className="flex items-center gap-2 border-b border-[#2f3e63] bg-[#161d2e] p-2">
+                      <IconButton
+                        icon={ArrowLeft}
+                        label="Zur Nachrichtenübersicht"
+                        onClick={() => setActiveCommunityGroupId(null)}
+                      />
+                      <span
+                        className="flex size-10 shrink-0 items-center justify-center rounded-full border-2 border-[#07090e] text-xs font-bold text-white"
+                        style={{ backgroundColor: activeCommunityGroup.color }}
+                      >
+                        {activeCommunityGroup.name
+                          .split(/[\s/]+/) 
+                          .filter(Boolean)
+                          .map((word) => word[0])
+                          .join("")
+                          .slice(0, 2)
+                          .toUpperCase()}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <h1 className="truncate font-bold">{activeCommunityGroup.name}</h1>
+                        <p className="truncate text-[10px] text-[#94a3b8]">
+                          {activeCommunityGroup.is_public ? "Öffentliche Community-Gruppe" : "Private Gruppe"}
+                        </p>
+                      </div>
+                    </header>
+                    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto bg-[#0c0f17] p-3">
+                      {activeCommunityMessages.map((message) => {
+                        const sender = profilesById.get(message.user_id);
+                        const isOwnMessage = message.user_id === userId;
+                        return (
+                          <div key={message.id} className={`flex ${isOwnMessage ? "justify-end" : "justify-start"}`}>
+                            <div className={`max-w-[85%] border-2 px-3 py-2 ${isOwnMessage ? "border-t-[#60a5fa] border-l-[#60a5fa] border-r-[#07090e] border-b-[#07090e] bg-[#142b52]" : "border-t-[#2f3e63] border-l-[#2f3e63] border-r-[#07090e] border-b-[#07090e] bg-[#161d2e]"}`}>
+                              <p className="mb-1 text-[9px] font-bold text-[#60a5fa]">
+                                {isOwnMessage ? "Du" : sender?.display_name || sender?.username || "Community-Mitglied"}
+                              </p>
+                              <p className="whitespace-pre-wrap break-words text-[12px] leading-5">{message.content}</p>
+                              <time className="mt-1 block text-right text-[9px] text-[#94a3b8]" dateTime={message.created_at}>
+                                {new Date(message.created_at).toLocaleString("de-DE")}
+                              </time>
+                            </div>
+                          </div>
+                        );
+                      })}
+                      {activeCommunityMessages.length === 0 && (
+                        <p className="m-auto p-5 text-center text-[#94a3b8]">Noch keine Nachrichten. Starte die Unterhaltung.</p>
+                      )}
+                    </div>
+                    {communityError && <p className="border-t border-[#7f1d1d] bg-[#450a0a] px-3 py-2 text-[11px] text-[#fecaca]">{communityError}</p>}
+                    <form onSubmit={sendCommunityMessage} className="flex items-end gap-2 border-t border-[#2f3e63] bg-[#161d2e] p-2">
+                      <textarea
+                        value={communityDraft}
+                        onChange={(event) => setCommunityDraft(event.target.value)}
+                        maxLength={10000}
+                        rows={2}
+                        aria-label="Gruppennachricht schreiben"
+                        placeholder="Nachricht an die Gruppe ..."
+                        className={`${inset} min-h-12 flex-1 resize-y p-2 text-[12px] outline-none`}
+                      />
+                      <RetroButton type="submit" disabled={communitySaving || !communityDraft.trim()} className="flex h-10 items-center gap-1.5">
+                        <Send size={13} /> {communitySaving ? "Sendet ..." : "Senden"}
+                      </RetroButton>
+                    </form>
+                  </section>
+                ) : activeChatProfile ? (
                   <section className={`${raised} flex min-h-[70vh] flex-col`}>
                     <header className="flex items-center gap-2 border-b border-[#2f3e63] bg-[#161d2e] p-2">
                       <IconButton
@@ -5442,12 +5648,21 @@ export default function Home() {
                   <>
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                       <h1 className="text-lg font-bold">Nachrichten</h1>
-                      <RetroButton
-                        className="flex items-center gap-1.5"
-                        onClick={() => setShowNewMessagePicker((show) => !show)}
-                      >
-                        <Plus size={13} /> Neue Nachricht
-                      </RetroButton>
+                      {activeMessageTab === "Gruppen" ? (
+                        <RetroButton
+                          className="flex items-center gap-1.5"
+                          onClick={() => setShowCreateGroup((show) => !show)}
+                        >
+                          <Plus size={13} /> Neue Gruppe
+                        </RetroButton>
+                      ) : (
+                        <RetroButton
+                          className="flex items-center gap-1.5"
+                          onClick={() => setShowNewMessagePicker((show) => !show)}
+                        >
+                          <Plus size={13} /> Neue Nachricht
+                        </RetroButton>
+                      )}
                     </div>
                     {showNewMessagePicker && (
                       <section className={`${raised} mb-3 space-y-2 p-2`}>
@@ -5520,7 +5735,81 @@ export default function Home() {
                         ),
                       )}
                     </div>
-                    {activeMessageTab === "Einzelchats" ? (
+                    {activeMessageTab === "Gruppen" ? (
+                      <>
+                        {showCreateGroup && (
+                          <form onSubmit={createCommunityGroup} className={`${raised} mb-3 space-y-3 p-3`}>
+                            <div className="flex items-center gap-2">
+                              <h2 className="flex-1 font-bold">Neue Community-Gruppe</h2>
+                              <IconButton icon={X} label="Dialog schließen" onClick={() => setShowCreateGroup(false)} />
+                            </div>
+                            <label className="block text-[11px] font-bold">
+                              Gruppenname
+                              <input
+                                value={newGroupName}
+                                onChange={(event) => setNewGroupName(event.target.value)}
+                                maxLength={80}
+                                placeholder="z. B. Schreibwerkstatt"
+                                className={`${inset} mt-1 w-full px-3 py-2 text-[12px] outline-none`}
+                              />
+                            </label>
+                            <div className="grid gap-3 sm:grid-cols-2">
+                              <label className="flex items-center gap-2 text-[11px] font-bold">
+                                Farbe
+                                <input type="color" value={newGroupColor} onChange={(event) => setNewGroupColor(event.target.value)} className="size-9 border-2 border-[#07090e] bg-[#161d2e] p-1" />
+                              </label>
+                              <label className="flex items-center gap-2 text-[11px] font-bold">
+                                <input type="checkbox" checked={newGroupPublic} onChange={(event) => setNewGroupPublic(event.target.checked)} />
+                                Öffentliche Gruppe
+                              </label>
+                            </div>
+                            {!newGroupPublic && (
+                              <div className="max-h-40 space-y-1 overflow-y-auto">
+                                {directoryProfiles.map((profile) => (
+                                  <label key={profile.id} className={`${inset} flex cursor-pointer items-center gap-2 p-2 text-[11px]`}>
+                                    <input
+                                      type="checkbox"
+                                      checked={newGroupMemberIds.includes(profile.id)}
+                                      onChange={(event) => setNewGroupMemberIds((current) => event.target.checked ? [...current, profile.id] : current.filter((id) => id !== profile.id))}
+                                    />
+                                    {profile.display_name || profile.username}
+                                  </label>
+                                ))}
+                              </div>
+                            )}
+                            {communityError && <p className="text-[11px] text-[#fca5a5]">{communityError}</p>}
+                            <RetroButton type="submit" disabled={communitySaving || !newGroupName.trim()}>
+                              {communitySaving ? "Erstellt ..." : "Gruppe erstellen"}
+                            </RetroButton>
+                          </form>
+                        )}
+                        <div className="space-y-1">
+                          {communityGroups.map((group) => {
+                            const lastMessage = communityMessages.find((message) => message.group_id === group.id);
+                            const sender = lastMessage ? profilesById.get(lastMessage.user_id) : null;
+                            const initials = group.name.split(/[\s/]+/).filter(Boolean).map((word) => word[0]).join("").slice(0, 2).toUpperCase();
+                            return (
+                              <button
+                                key={group.id}
+                                onClick={() => openCommunityGroup(group.id)}
+                                className={`${raised} flex min-h-[68px] w-full items-center gap-3 px-2 py-2 text-left hover:bg-[#202b44]`}
+                              >
+                                <span className="flex size-10 shrink-0 items-center justify-center rounded-full border-2 border-[#07090e] text-xs font-bold text-white" style={{ backgroundColor: group.color }}>
+                                  {initials}
+                                </span>
+                                <span className="min-w-0 flex-1">
+                                  <span className="block truncate font-bold">{group.name}</span>
+                                  <span className="mt-1 block truncate text-[11px] text-[#94a3b8]">
+                                    {lastMessage ? `${sender?.display_name || sender?.username || "Mitglied"}: ${lastMessage.content}` : "Noch keine Nachrichten"}
+                                  </span>
+                                </span>
+                                <span className="flex size-5 shrink-0 items-center justify-center border border-[#2f3e63] bg-[#161d2e] text-[10px] font-bold text-[#94a3b8]">0</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </>
+                    ) : activeMessageTab === "Einzelchats" ? (
                       <div className="space-y-1">
                         {visibleConversations.map((conversation) => {
                           const { profile, lastMessage, unreadCount } = conversation;

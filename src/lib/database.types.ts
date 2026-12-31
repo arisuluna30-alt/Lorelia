@@ -381,6 +381,78 @@ export type Database = {
         };
         Relationships: [];
       };
+      community_groups: {
+        Row: {
+          id: string;
+          owner_id: string | null;
+          name: string;
+          color: string;
+          is_public: boolean;
+          is_system: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          owner_id?: string | null;
+          name: string;
+          color?: string;
+          is_public?: boolean;
+          is_system?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          owner_id?: string | null;
+          name?: string;
+          color?: string;
+          is_public?: boolean;
+          is_system?: boolean;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      community_group_members: {
+        Row: {
+          group_id: string;
+          user_id: string;
+          created_at: string;
+        };
+        Insert: {
+          group_id: string;
+          user_id: string;
+          created_at?: string;
+        };
+        Update: {
+          group_id?: string;
+          user_id?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      community_group_messages: {
+        Row: {
+          id: string;
+          group_id: string;
+          user_id: string;
+          content: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          group_id: string;
+          user_id: string;
+          content: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          group_id?: string;
+          user_id?: string;
+          content?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
       friendships: {
         Row: {
           user_id: string;
