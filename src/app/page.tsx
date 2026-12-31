@@ -63,7 +63,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-type CoreTabId = "messages" | "rpgs" | "profile";
+type CoreTabId = "start" | "messages" | "rpgs" | "profile";
 type TabId = CoreTabId | `rpg:${string}`;
 type BoardFilter = "SFW" | "NSFW" | "PWP";
 type RpgSubtab =
@@ -77,6 +77,12 @@ type RpgSubtab =
 type LeftPanelTab = "friends" | "board";
 type RightPanelTab = "vault" | "frames" | "palette";
 type MessageTab = "Einzelchats" | "Gruppen" | "RPG-Chats";
+type DashboardNews = {
+  id: string;
+  title: string;
+  date: string;
+  text: string;
+};
 type ProfileEditorTab = "DESIGN" | "DATEN" | "BILDER";
 type ProfileRow = Database["public"]["Tables"]["profiles"]["Row"];
 type RpgRow = Database["public"]["Tables"]["rpgs"]["Row"];
@@ -92,6 +98,19 @@ type RpgOocMessageRow = Database["public"]["Tables"]["rpg_ooc_messages"]["Row"];
 type CommunityGroupRow = Database["public"]["Tables"]["community_groups"]["Row"];
 type CommunityGroupMessageRow = Database["public"]["Tables"]["community_group_messages"]["Row"];
 type BulletinPostRow = Database["public"]["Tables"]["bulletin_posts"]["Row"];
+const INITIAL_DASHBOARD_NEWS: DashboardNews[] = [
+  {
+    id: "welcome",
+    title: "Willkommen bei Lorelia",
+    date: "31. Dezember 2026",
+    text: "Willkommen in Lorelia. Entdecke deine RPGs, tausche dich in Community-Gruppen aus und halte deine Geschichten in deinem Vault bereit.",
+  },
+  { id: "update-2", title: "Community-Räume sind da", date: "31. Dezember 2026", text: "Besuche neue öffentliche Gruppenchats und starte eigene öffentliche oder private Gruppen." },
+  { id: "update-3", title: "Neue Geschichten erwarten dich", date: "30. Dezember 2026", text: "Der Startbereich bringt RPGs, Nachrichten und dein Profil schneller in Reichweite." },
+  { id: "update-4", title: "Das Vault wächst", date: "29. Dezember 2026", text: "Organisiere Rollen, Charaktere und Frames zentral in deinem persönlichen Vault." },
+  { id: "update-5", title: "Schreibe deine Regeln", date: "28. Dezember 2026", text: "Nutze die Administration, um deine RPG-Welt und ihre Kapitel zu gestalten." },
+];
+
 const FALLBACK_COMMUNITY_GROUPS: CommunityGroupRow[] = [
   { id: "10000000-0000-4000-8000-000000000001", owner_id: null, name: "Community Q&A", color: "#60a5fa", is_public: true, is_system: true, created_at: "2026-01-01T00:00:00.000Z" },
   { id: "10000000-0000-4000-8000-000000000002", owner_id: null, name: "Plauderecke / Laberchat", color: "#f472b6", is_public: true, is_system: true, created_at: "2026-01-01T00:00:00.000Z" },
@@ -333,6 +352,7 @@ const boardCategoryTone: Record<BoardFilter, string> = {
 };
 
 const tabInfo: Record<CoreTabId, { label: string; icon: LucideIcon }> = {
+  start: { label: "Start", icon: Moon },
   messages: { label: "Nachrichten", icon: Mail },
   rpgs: { label: "RPGs", icon: BookOpen },
   profile: { label: "Mein Profil", icon: Users },
@@ -1436,14 +1456,21 @@ export default function Home() {
   const [frameEditorId, setFrameEditorId] = useState<string | null>(null);
   const [openFrameMenuId, setOpenFrameMenuId] = useState<string | null>(null);
   const [frameActionBusyIds, setFrameActionBusyIds] = useState<string[]>([]);
+  const [dashboardNews, setDashboardNews] = useState<DashboardNews[]>(INITIAL_DASHBOARD_NEWS);
+  const [dashboardNewsIndex, setDashboardNewsIndex] = useState(0);
+  const [showCreateNews, setShowCreateNews] = useState(false);
+  const [newsTitle, setNewsTitle] = useState("");
+  const [newsDate, setNewsDate] = useState("31. Dezember 2026");
+  const [newsText, setNewsText] = useState("");
+  const [selectedNews, setSelectedNews] = useState<DashboardNews | null>(null);
   const [newFrameName, setNewFrameName] = useState("");
   const [newFrameTemplate, setNewFrameTemplate] = useState(DEFAULT_FRAME_TEMPLATE);
   const [newFramePreviewUrl, setNewFramePreviewUrl] = useState("");
   const [postText, setPostText] = useState("");
   const [postCharacterId, setPostCharacterId] = useState("");
   const [postFrameId, setPostFrameId] = useState("");
-  const [tabs, setTabs] = useState<TabId[]>(["messages", "rpgs", "profile"]);
-  const [activeTab, setActiveTab] = useState<TabId | null>("messages");
+  const [tabs, setTabs] = useState<TabId[]>(["start", "messages", "rpgs", "profile"]);
+  const [activeTab, setActiveTab] = useState<TabId | null>("start");
   const [leftOpen, setLeftOpen] = useState(false);
   const [rightOpen, setRightOpen] = useState(false);
   const [leftTab, setLeftTab] = useState<LeftPanelTab>("friends");
@@ -1597,8 +1624,8 @@ export default function Home() {
         setBulletinError("");
         setSelectedBulletinPost(null);
         setShowBulletinForm(false);
-        setTabs(["messages", "rpgs", "profile"]);
-        setActiveTab("messages");
+        setTabs(["start", "messages", "rpgs", "profile"]);
+        setActiveTab("start");
         setDirectoryProfiles([]);
         setFriendships([]);
         setInboxMessages([]);
@@ -3246,6 +3273,25 @@ export default function Home() {
     }
   };
 
+  const createDashboardNews = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const title = newsTitle.trim();
+    const text = newsText.trim();
+    if (!title || !text) return;
+
+    const post: DashboardNews = {
+      id: `news-${Date.now()}`,
+      title,
+      date: newsDate.trim() || new Date().toLocaleDateString("de-DE", { day: "numeric", month: "long", year: "numeric" }),
+      text,
+    };
+    setDashboardNews((current) => [post, ...current].slice(0, 5));
+    setDashboardNewsIndex(0);
+    setNewsTitle("");
+    setNewsText("");
+    setShowCreateNews(false);
+  };
+
   const openChat = (profile: DirectoryProfile) => {
     setActiveChatProfile(profile);
     setThreadMessages([]);
@@ -3948,7 +3994,7 @@ export default function Home() {
             )}
           </div>
           <button
-            onClick={openInbox}
+            onClick={() => openTab("start")}
             className={`${raised} flex h-10 items-center gap-2 px-3 text-sm font-extrabold sm:px-4`}
           >
             <span className="relative flex items-center text-[#60a5fa] drop-shadow-[0_0_7px_#2563eb]">
@@ -4235,6 +4281,125 @@ export default function Home() {
               )
             ) : (
               <>
+            {activeTab === "start" && (
+              <div className="mx-auto max-w-[1100px] space-y-3">
+                <section className={`${raised} flex items-center gap-3 p-4`}>
+                  <Avatar initials={profileInitials} size="size-14" imageUrl={profile.avatar_url} />
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold uppercase text-[#94a3b8]">Lorelia Dashboard</p>
+                    <h1 className="truncate text-lg font-bold sm:text-xl">Willkommen zurück, {profileDisplayName}</h1>
+                  </div>
+                </section>
+
+                <section className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+                  {[
+                    { label: "RPGs", icon: BookOpen, action: () => openTab("rpgs") },
+                    { label: "PNs", icon: Mail, action: openInbox },
+                    { label: "Mein Profil", icon: Users, action: () => openTab("profile") },
+                    { label: "Vault", icon: Shield, action: () => openRightSidebar("vault") },
+                    { label: "FAQ & Guides", icon: FileText, action: () => openLeftSidebar("board") },
+                    { label: "Einstellungen", icon: Settings, action: () => { setIsProfileEditing(true); openTab("profile"); } },
+                  ].map(({ label, icon: Icon, action }) => (
+                    <button key={label} onClick={action} className={`${raised} flex min-h-20 flex-col items-center justify-center gap-2 p-2 text-center hover:bg-[#202b44]`}>
+                      <Icon size={20} className="text-[#60a5fa]" />
+                      <span className="text-[11px] font-bold sm:text-xs">{label}</span>
+                    </button>
+                  ))}
+                </section>
+
+                <section className={`${raised} p-3`}>
+                  <div className="mb-3 flex items-center gap-2">
+                    <h2 className="flex-1 font-bold">Neuigkeiten</h2>
+                    <div className="flex items-center gap-1">
+                      <IconButton
+                        icon={ChevronRight}
+                        label="Vorherige Neuigkeit"
+                        onClick={() => setDashboardNewsIndex((current) => (current - 1 + dashboardNews.length) % dashboardNews.length)}
+                        className="rotate-180"
+                      />
+                      <span className="min-w-12 text-center text-[11px] text-[#94a3b8]">{dashboardNewsIndex + 1}/{Math.max(dashboardNews.length, 5)}</span>
+                      <IconButton
+                        icon={ChevronRight}
+                        label="Nächste Neuigkeit"
+                        onClick={() => setDashboardNewsIndex((current) => (current + 1) % dashboardNews.length)}
+                      />
+                    </div>
+                  </div>
+                  {dashboardNews[dashboardNewsIndex] && (
+                    <article className={`${inset} p-4`}>
+                      <time className="text-[10px] font-bold text-[#60a5fa]">{dashboardNews[dashboardNewsIndex].date}</time>
+                      <h3 className="mt-1 font-bold">{dashboardNews[dashboardNewsIndex].title}</h3>
+                      <p className="mt-2 line-clamp-3 text-[12px] leading-5 text-[#cbd5e1]">{dashboardNews[dashboardNewsIndex].text}</p>
+                      <button onClick={() => setSelectedNews(dashboardNews[dashboardNewsIndex])} className="mt-3 text-[11px] font-bold text-[#93c5fd] hover:text-white">Weiterlesen</button>
+                    </article>
+                  )}
+                  <RetroButton className="mt-3 flex items-center gap-1.5" onClick={() => setShowCreateNews((show) => !show)}>
+                    <Plus size={13} /> Neue Ankündigung
+                  </RetroButton>
+                  {showCreateNews && (
+                    <form onSubmit={createDashboardNews} className={`${inset} mt-3 space-y-2 p-3`}>
+                      <input value={newsTitle} onChange={(event) => setNewsTitle(event.target.value)} maxLength={120} placeholder="Titel" className={`${inset} w-full px-3 py-2 text-[12px] outline-none`} />
+                      <input value={newsDate} onChange={(event) => setNewsDate(event.target.value)} maxLength={80} placeholder="Datum" className={`${inset} w-full px-3 py-2 text-[12px] outline-none`} />
+                      <textarea value={newsText} onChange={(event) => setNewsText(event.target.value)} maxLength={5000} rows={5} placeholder="Text der Ankündigung" className={`${inset} w-full resize-y px-3 py-2 text-[12px] outline-none`} />
+                      <RetroButton type="submit" disabled={!newsTitle.trim() || !newsText.trim()} className="flex items-center gap-1.5"><Send size={13} /> Veröffentlichen</RetroButton>
+                    </form>
+                  )}
+                </section>
+
+                <div className="grid gap-3 lg:grid-cols-2">
+                  <section className={`${raised} p-3`}>
+                    <h2 className="mb-3 font-bold">Letzte Nachrichten</h2>
+                    <div className="space-y-1">
+                      {[...conversationSummaries.values()].slice(0, 5).map(({ profile: peer, lastMessage, unreadCount }) => (
+                        <button key={peer.id} onClick={() => openChat(peer)} className={`${inset} flex w-full items-center gap-2 p-2 text-left hover:border-[#60a5fa]`}>
+                          <Avatar initials={(peer.display_name || peer.username).slice(0, 2).toUpperCase()} size="size-9" imageUrl={peer.avatar_url} />
+                          <span className="min-w-0 flex-1">
+                            <span className="flex items-center justify-between gap-2">
+                              <strong className="truncate text-[12px]">{peer.display_name || peer.username}</strong>
+                              {unreadCount > 0 && <span className="flex size-5 items-center justify-center border border-[#f87171] bg-[#ef4444] text-[9px]">{unreadCount > 9 ? "9+" : unreadCount}</span>}
+                            </span>
+                            <span className="block truncate text-[11px] text-[#94a3b8]">{lastMessage.sender_id === userId ? "Du: " : ""}{lastMessage.content}</span>
+                          </span>
+                        </button>
+                      ))}
+                      {[...conversationSummaries.values()].length === 0 && <p className={`${inset} p-5 text-center text-[11px] text-[#94a3b8]`}>Noch keine Nachrichten.</p>}
+                    </div>
+                  </section>
+
+                  <section className={`${raised} p-3`}>
+                    <h2 className="mb-3 font-bold">Benachrichtigungen</h2>
+                    <div className="space-y-1">
+                      {unreadMessages.slice(0, 5).map((message) => {
+                        const sender = profilesById.get(message.sender_id);
+                        return (
+                          <button key={message.id} onClick={() => sender && openChat(sender)} className={`${inset} w-full p-2 text-left hover:border-[#60a5fa]`}>
+                            <strong className="block text-[12px]">Neue Nachricht von {sender?.display_name || sender?.username || "Lorelia"}</strong>
+                            <span className="block truncate text-[11px] text-[#94a3b8]">{message.content}</span>
+                            <time className="mt-1 block text-[9px] text-[#64748b]">{new Date(message.created_at).toLocaleString("de-DE")}</time>
+                          </button>
+                        );
+                      })}
+                      {unreadMessages.length === 0 && <p className={`${inset} p-5 text-center text-[11px] text-[#94a3b8]`}>Keine neuen Benachrichtigungen.</p>}
+                    </div>
+                  </section>
+                </div>
+
+                {selectedNews && (
+                  <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#07090e]/80 p-4" role="dialog" aria-modal="true" aria-label={selectedNews.title}>
+                    <article className={`${raised} max-h-[70vh] w-full max-w-xl overflow-y-auto p-4`}>
+                      <div className="mb-3 flex items-start gap-2">
+                        <div className="flex-1">
+                          <time className="text-[10px] font-bold text-[#60a5fa]">{selectedNews.date}</time>
+                          <h2 className="mt-1 font-bold">{selectedNews.title}</h2>
+                        </div>
+                        <IconButton icon={X} label="Neuigkeit schließen" onClick={() => setSelectedNews(null)} />
+                      </div>
+                      <p className="whitespace-pre-wrap text-[12px] leading-6 text-[#cbd5e1]">{selectedNews.text}</p>
+                    </article>
+                  </div>
+                )}
+              </div>
+            )}
             {activeTab === "rpgs" && (
               <div className="mx-auto max-w-[1100px]">
                 <div className="mb-3 flex items-center gap-2">
