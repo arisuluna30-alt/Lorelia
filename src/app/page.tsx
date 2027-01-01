@@ -128,6 +128,12 @@ type DirectoryProfile = Pick<
   ProfileRow,
   "id" | "username" | "display_name" | "avatar_url" | "status"
 >;
+type OnlinePresence = Pick<
+  ProfileRow,
+  "username" | "display_name" | "avatar_url" | "status"
+> & {
+  user_id: string;
+};
 type CharacterSheetDraft = {
   name: string;
   title: string;
@@ -1928,6 +1934,8 @@ export default function Home() {
     useState<ImageCrop>(DEFAULT_IMAGE_CROP);
   const [newBulletinContent, setNewBulletinContent] = useState("");
   const [directoryProfiles, setDirectoryProfiles] = useState<DirectoryProfile[]>([]);
+  const [onlineUsers, setOnlineUsers] = useState<DirectoryProfile[]>([]);
+  const [presenceError, setPresenceError] = useState("");
   const [friendships, setFriendships] = useState<FriendshipRow[]>([]);
   const [inboxMessages, setInboxMessages] = useState<MessageRow[]>([]);
   const [communityGroups, setCommunityGroups] = useState<CommunityGroupRow[]>([]);
@@ -2015,6 +2023,101 @@ export default function Home() {
 
   const userId = session?.user.id;
   const userEmail = session?.user.email ?? "";
+
+  useEffect(() => {
+    if (!supabase || !userId) return;
+
+    const client = supabase;
+    let active = true;
+    const channel = client.channel("online-users");
+
+    channel.on("presence", { event: "sync" }, () => {
+      if (!active) return;
+
+      const users = new Map<string, DirectoryProfile>();
+      for (const presenceList of Object.values(
+        channel.presenceState<OnlinePresence>(),
+      )) {
+        for (const presence of presenceList) {
+          if (
+            !presence.user_id ||
+            presence.user_id === userId ||
+            !presence.username ||
+            presence.status === "Unsichtbar"
+          ) {
+            continue;
+          }
+          users.set(presence.user_id, {
+            id: presence.user_id,
+            username: presence.username,
+            display_name: presence.display_name,
+            avatar_url: presence.avatar_url,
+            status: presence.status,
+          });
+        }
+      }
+
+      setOnlineUsers(
+        [...users.values()].sort((first, second) =>
+          (first.display_name || first.username).localeCompare(
+            second.display_name || second.username,
+            "de",
+          ),
+        ),
+      );
+      setPresenceError("");
+    });
+
+    channel.subscribe((status, error) => {
+      if (!active) return;
+
+      if (status === "SUBSCRIBED") {
+        if (profile.status === "Unsichtbar") return;
+
+        void channel
+          .track({
+            user_id: userId,
+            username: profile.username,
+            display_name: profile.display_name,
+            avatar_url: profile.avatar_url,
+            status: profile.status,
+          })
+          .then((result) => {
+            if (active && result !== "ok") {
+              setPresenceError("Dein Online-Status konnte nicht veröffentlicht werden.");
+            }
+          })
+          .catch((trackError: unknown) => {
+            if (active) {
+              setPresenceError(
+                trackError instanceof Error
+                  ? trackError.message
+                  : "Dein Online-Status konnte nicht veröffentlicht werden.",
+              );
+            }
+          });
+      } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+        setOnlineUsers([]);
+        setPresenceError(
+          error instanceof Error
+            ? error.message
+            : "Die Online-Liste ist momentan nicht erreichbar.",
+        );
+      }
+    });
+
+    return () => {
+      active = false;
+      void client.removeChannel(channel);
+    };
+  }, [
+    profile.avatar_url,
+    profile.display_name,
+    profile.status,
+    profile.username,
+    userId,
+  ]);
+
   const changePassword = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!supabase || !userId) {
@@ -2250,6 +2353,8 @@ export default function Home() {
       setAdminManagementError("");
       setAdminManagementMessage("");
       if (!nextSession) {
+        setOnlineUsers([]);
+        setPresenceError("");
         setSettingsPassword("");
         setSettingsPasswordConfirmation("");
         setSettingsPasswordError("");
@@ -10499,6 +10604,84 @@ export default function Home() {
                     value={friendSearch}
                     onChange={setFriendSearch}
                   />
+                  <SectionTitle
+                    icon={Users}
+                    title={`GERADE ONLINE (${onlineUsers.length})`}
+                  />
+                  <div className="space-y-1">
+                    {onlineUsers.map((onlineUser) => {
+                      const displayName =
+                        onlineUser.display_name || onlineUser.username;
+                      const friendship = friendships.find(
+                        (savedFriend) =>
+                          savedFriend.friend_id === onlineUser.id,
+                      );
+                      const isBusy = contactBusyIds.includes(onlineUser.id);
+                      const statusColor =
+                        onlineUser.status === "Abwesend"
+                          ? "bg-[#fbbf24]"
+                          : onlineUser.status === "Beschäftigt"
+                            ? "bg-[#f87171]"
+                            : "bg-[#4ade80]";
+                      return (
+                        <div
+                          key={onlineUser.id}
+                          className={`${raised} flex items-center gap-2 p-1.5`}
+                        >
+                          <button
+                            onClick={() => openChat(onlineUser)}
+                            className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                            aria-label={`Privatnachricht an ${displayName} öffnen`}
+                          >
+                            <span className="relative shrink-0">
+                              <Avatar
+                                initials={displayName.slice(0, 2).toUpperCase()}
+                                imageUrl={onlineUser.avatar_url}
+                                className="rounded-full"
+                              />
+                              <span
+                                aria-label={onlineUser.status}
+                                className={`absolute bottom-0 right-0 size-2.5 rounded-full border-2 border-[#0c0f17] ${statusColor}`}
+                              />
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate font-bold">
+                                {displayName}
+                              </span>
+                              <span className="block truncate text-[10px] text-[#94a3b8]">
+                                @{onlineUser.username} · {onlineUser.status}
+                              </span>
+                            </span>
+                          </button>
+                          <button
+                            onClick={() => toggleFriendship(onlineUser)}
+                            disabled={isBusy}
+                            aria-label={
+                              friendship
+                                ? `${displayName} aus Freundesliste entfernen`
+                                : `${displayName} als Freund hinzufügen`
+                            }
+                            aria-pressed={Boolean(friendship)}
+                            className="flex size-7 items-center justify-center disabled:opacity-50"
+                          >
+                            {friendship ? (
+                              <UserMinus size={14} />
+                            ) : (
+                              <UserPlus size={14} />
+                            )}
+                          </button>
+                        </div>
+                      );
+                    })}
+                    {onlineUsers.length === 0 && (
+                      <div
+                        role={presenceError ? "alert" : undefined}
+                        className={`${inset} p-3 text-center text-[#94a3b8]`}
+                      >
+                        {presenceError || "Gerade ist niemand sonst online."}
+                      </div>
+                    )}
+                  </div>
                   <SectionTitle
                     icon={Users}
                     title={`FREUNDE ${friendships.length}`}
