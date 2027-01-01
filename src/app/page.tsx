@@ -97,6 +97,14 @@ type StoryRow = Database["public"]["Tables"]["stories"]["Row"];
 type StoryChapterRow = Database["public"]["Tables"]["story_chapters"]["Row"];
 type StoryKudosRow = Database["public"]["Tables"]["story_kudos"]["Row"];
 type StoryCommentRow = Database["public"]["Tables"]["story_comments"]["Row"];
+const storyCategories = [
+  "Anime & Manga",
+  "Bücher & Literatur",
+  "Games & Videospiele",
+  "Filme & Serien",
+  "Original-Geschichten",
+  "Gedichte & Kurzgeschichten",
+] as const;
 type CharacterRow = Database["public"]["Tables"]["characters"]["Row"];
 type MessageRow = Database["public"]["Tables"]["messages"]["Row"];
 type FriendshipRow = Database["public"]["Tables"]["friendships"]["Row"];
@@ -1695,6 +1703,7 @@ export default function Home() {
   const [storiesRefresh, setStoriesRefresh] = useState(0);
   const [storySearch, setStorySearch] = useState("");
   const [storyTagFilter, setStoryTagFilter] = useState("Alle");
+  const [storyCategoryFilter, setStoryCategoryFilter] = useState("Alle");
   const [selectedStoryId, setSelectedStoryId] = useState<string | null>(null);
   const [selectedStoryChapterId, setSelectedStoryChapterId] = useState<
     string | null
@@ -4893,8 +4902,17 @@ export default function Home() {
       ...stories.flatMap((story) => story.tags),
     ]),
   ].sort((a, b) => a.localeCompare(b, "de"));
-  const visibleStories = stories.filter((story) => {
-    if (!story.is_published && story.author_id !== userId) return false;
+  const accessibleStories = stories.filter(
+    (story) => story.is_published || story.author_id === userId,
+  );
+  const storyCategoryCounts = new Map([
+    ["Alle", accessibleStories.length],
+    ...storyCategories.map((category) => [
+      category,
+      accessibleStories.filter((story) => story.genre === category).length,
+    ] as const),
+  ]);
+  const visibleStories = accessibleStories.filter((story) => {
     const author = profilesById.get(story.author_id);
     const searchable = [
       story.title,
@@ -4910,6 +4928,8 @@ export default function Home() {
       .toLowerCase();
     return (
       searchable.includes(storySearch.trim().toLowerCase()) &&
+      (storyCategoryFilter === "Alle" ||
+        story.genre === storyCategoryFilter) &&
       (storyTagFilter === "Alle" ||
         story.tags.some(
           (tag) => tag.toLowerCase() === storyTagFilter.toLowerCase(),
@@ -8357,6 +8377,32 @@ export default function Home() {
                         Geschichten werden geladen ...
                       </p>
                     )}
+                    <nav
+                      aria-label="Geschichten nach Kategorie filtern"
+                      className="flex flex-wrap gap-1.5"
+                    >
+                      {["Alle", ...storyCategories].map((category) => {
+                        const isSelected = storyCategoryFilter === category;
+                        return (
+                          <button
+                            key={category}
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={() => setStoryCategoryFilter(category)}
+                            className={`flex items-center gap-1.5 border px-2 py-1.5 text-[10px] font-bold transition-colors ${
+                              isSelected
+                                ? "border-[#60a5fa] bg-[#1e3a5f] text-[#dbeafe]"
+                                : "border-[#2f3e63] bg-[#161d2e] text-[#94a3b8] hover:border-[#60a5fa] hover:text-[#dbeafe]"
+                            }`}
+                          >
+                            {category}
+                            <span className="rounded-full bg-[#0c0f17]/60 px-1.5 py-0.5 text-[9px]">
+                              {storyCategoryCounts.get(category) ?? 0}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </nav>
                     <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                       {visibleStories.map((story) => {
                         const author = profilesById.get(story.author_id);
@@ -8443,7 +8489,9 @@ export default function Home() {
                           className="mx-auto mb-2 text-[#60a5fa]"
                         />
                         <p className="text-sm font-bold">
-                          {storySearch || storyTagFilter !== "Alle"
+                          {storySearch ||
+                          storyTagFilter !== "Alle" ||
+                          storyCategoryFilter !== "Alle"
                             ? "Keine passenden Geschichten gefunden."
                             : "Noch keine Geschichten in der Bibliothek."}
                         </p>
@@ -8518,16 +8566,24 @@ export default function Home() {
                             />
                           </label>
                           <label className="flex flex-col gap-1 text-[10px] font-bold">
-                            Genre
-                            <input
-                              maxLength={80}
+                            Kategorie
+                            <select
+                              required
                               value={storyGenre}
                               onChange={(event) =>
                                 setStoryGenre(event.target.value)
                               }
                               className={`${inset} h-9 px-2 text-xs font-normal`}
-                              placeholder="Fantasy, Romance ..."
-                            />
+                            >
+                              <option value="" disabled>
+                                Kategorie auswählen
+                              </option>
+                              {storyCategories.map((category) => (
+                                <option key={category} value={category}>
+                                  {category}
+                                </option>
+                              ))}
+                            </select>
                           </label>
                         </div>
                         <label className="flex flex-col gap-1 text-[10px] font-bold">
