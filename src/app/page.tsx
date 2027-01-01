@@ -360,6 +360,172 @@ const menuItems: { label: string; icon: LucideIcon }[] = [
   { label: "Abmelden", icon: X },
 ];
 
+type GuideId = "ki" | "codes" | "markdown";
+type Guide = {
+  id: GuideId;
+  title: string;
+  description: string;
+  icon: LucideIcon;
+  intro: string;
+  examples: { title: string; code: string }[];
+};
+
+const guides: Guide[] = [
+  {
+    id: "ki",
+    title: "KI-Guide",
+    description: "Designs mit ChatGPT oder Claude bauen",
+    icon: Feather,
+    intro:
+      "Beschreibe der KI zuerst den gewünschten Stil und bitte um eigenständiges, responsives HTML/CSS. Prüfe den Code anschließend in der Profil-Vorschau, bevor du speicherst.",
+    examples: [
+      {
+        title: "Prompt für ein Profil-Design",
+        code: "Erstelle ein responsives HTML/CSS-Profil für ein Fantasy-RPG.\nNutze eine dunkle Farbpalette, klare Abschnitte für Vorstellung,\nGeschichte und Beziehungen sowie gut lesbare Kontraste.\nGib nur eigenständiges HTML mit eingebettetem CSS zurück.\nVerwende keine externen Skripte.",
+      },
+      {
+        title: "Kopierbare Profil-Grundlage",
+        code: '<style>\n  .profil { background: #161d2e; color: #eef2ff; padding: 1.5rem; }\n  .profil h2 { color: #60a5fa; }\n</style>\n<section class="profil">\n  <h2>Charaktername</h2>\n  <p>Ein kurzer Satz, der deinen Charakter vorstellt.</p>\n</section>',
+      },
+    ],
+  },
+  {
+    id: "codes",
+    title: "Custom Codes",
+    description: "Lorelia-Codes für Profile & Posts mit Beispielen",
+    icon: Code2,
+    intro:
+      "Im Profil-Editor kannst du HTML/CSS gestalten. RPG-Frames ersetzen die folgenden Platzhalter beim Anzeigen automatisch durch Rollen- und Postdaten.",
+    examples: [
+      {
+        title: "RPG-Post-Frame mit Platzhaltern",
+        code: '<article class="rpg-post">\n  <h2>{{CHAR_NAME}}</h2>\n  <img src="{{PORTRAIT}}" alt="Porträt">\n  <p>{{AGE}} · {{GENDER}}</p>\n  <p>{{TAGS}}</p>\n  <div>{{TEXT}}</div>\n</article>',
+      },
+      {
+        title: "Dieselben Platzhalter als Lorelia-Tags",
+        code: '<article class="rpg-post">\n  <h2>{{CHAR_NAME}}</h2>\n  <rp-portrait></rp-portrait>\n  <p><rp-age></rp-age> · <rp-gender></rp-gender></p>\n  <p><rp-tags></rp-tags></p>\n  <rp-text></rp-text>\n</article>',
+      },
+      {
+        title: "Profil-HTML mit CSS",
+        code: '<style>\n  .karte { border: 1px solid #60a5fa; padding: 1rem; }\n</style>\n<section class="karte">\n  <h2>Über mich</h2>\n  <p>Dein Profiltext steht hier.</p>\n</section>',
+      },
+    ],
+  },
+  {
+    id: "markdown",
+    title: "Markdown",
+    description: "Schreibweisen für RPG-Posts mit Beispielen",
+    icon: FileText,
+    intro:
+      "Diese Schreibweisen helfen beim gemeinsamen Lesen und Strukturieren deiner Posts. RPG-Posttexte werden in Lorelia aktuell als Text mit erhaltenen Zeilenumbrüchen angezeigt; Markdown-Zeichen werden nicht automatisch in Formatierung umgewandelt.",
+    examples: [
+      {
+        title: "Überschriften und Absätze",
+        code: "# Kapitelüberschrift\n\n## Abschnitt\n\nEin neuer Absatz beginnt nach einer Leerzeile.",
+      },
+      {
+        title: "Betonung und Zitat",
+        code: "**Wichtiger Text**\n*Gedanke oder Betonung*\n> Ein Zitat oder eine erinnerte Aussage.",
+      },
+      {
+        title: "Listen und Code",
+        code: "- Erster Punkt\n- Zweiter Punkt\n\n`kurzer Code`\n\n```\nCodeblock oder Notiz\n```",
+      },
+    ],
+  },
+];
+
+type FaqCategory = "Allgemeines" | "Chats" | "RPGs" | "Features";
+const faqCategories: FaqCategory[] = ["Allgemeines", "Chats", "RPGs", "Features"];
+const faqItems: {
+  id: string;
+  category: FaqCategory;
+  question: string;
+  answer: string;
+  isNew?: boolean;
+}[] = [
+  {
+    id: "accountname-aendern",
+    category: "Allgemeines",
+    question: "Wie ändere ich meinen Accountnamen?",
+    answer:
+      "Öffne „Mein Profil“, wechsle im Profil-Editor zum Bereich „Daten“ und bearbeite dort den Benutzernamen. Den Anzeigenamen kannst du separat ändern. Speichere deine Profiländerungen anschließend über das Häkchen im Editor.",
+  },
+  {
+    id: "profil-html-css",
+    category: "Allgemeines",
+    question: "Wie gestalte ich mein Profil mit HTML und CSS?",
+    answer:
+      "Öffne „Mein Profil“ und aktiviere den Bearbeitungsmodus. Unter „Design“ findest du den HTML/CSS-Editor mit Live-Vorschau. Die Werkzeugleiste kann häufige HTML-Elemente einfügen. Prüfe das Ergebnis in der Vorschau und speichere es danach über das Häkchen.",
+  },
+  {
+    id: "passwort",
+    category: "Allgemeines",
+    question: "Wo ändere ich mein Passwort?",
+    answer:
+      "Die Passwortänderung findest du im Tab „Einstellungen“. Dort kannst du ein neues Passwort eingeben und bestätigen.",
+  },
+  {
+    id: "globale-gruppenchats",
+    category: "Chats",
+    question: "Gibt es globale Gruppenchats?",
+    answer:
+      "Öffne „Nachrichten“ und wähle „Gruppen“. Community-Gruppen können beim Erstellen als öffentlich oder privat angelegt werden. Öffentliche Gruppen sind für die Community gedacht; private Gruppen sind auf ihre eingeladenen Mitglieder beschränkt.",
+    isNew: true,
+  },
+  {
+    id: "gruppe-erstellen",
+    category: "Chats",
+    question: "Wie erstelle ich eine Gruppe und lade Leute ein?",
+    answer:
+      "Gehe in „Nachrichten“ zum Bereich „Gruppen“ und wähle „Neue Gruppe“. Vergib einen Namen, stelle die Sichtbarkeit ein und wähle Mitglieder aus. Nach dem Erstellen kannst du den Gruppenchat öffnen und Nachrichten schreiben.",
+  },
+  {
+    id: "rpg-loeschen",
+    category: "RPGs",
+    question: "Wer kann ein RPG löschen?",
+    answer:
+      "Nur die Person, die das RPG erstellt hat, kann seine Administration öffnen und es löschen. Vor dem Löschen fragt Lorelia zur Bestätigung; dabei werden auch die Beiträge und RPG-bezogenen Daten entfernt.",
+  },
+  {
+    id: "html-in-posts",
+    category: "RPGs",
+    question: "Kann ich HTML direkt in RPG-Posts verwenden?",
+    answer:
+      "Der eingegebene Posttext wird als Text ausgegeben und HTML darin wird nicht ausgeführt. Für gestaltete Posts kannst du einen Frame mit HTML/CSS anlegen; Lorelia setzt darin {{TEXT}} oder <rp-text></rp-text> durch den Postinhalt ein.",
+  },
+  {
+    id: "charakter-vault",
+    category: "RPGs",
+    question: "Was ist der Charakter-Vault?",
+    answer:
+      "Der Vault ist deine Sammlung für Charaktere und Steckbriefe. Du erreichst ihn über den Schnellzugriff oder das Atelier. Dort kannst du Charaktere anlegen und bearbeiten und gespeicherte Frames verwalten.",
+    isNew: true,
+  },
+  {
+    id: "rollen-import",
+    category: "RPGs",
+    question: "Wie importiere ich eine Rolle aus dem Charakter-Vault?",
+    answer:
+      "Öffne das gewünschte RPG und gehe zum Bereich „Rollen“. Wähle „Aus dem Vault“, suche den gewünschten Charakter aus und importiere ihn. Die neue RPG-Rolle wird mit den gespeicherten Charakterdaten angelegt.",
+    isNew: true,
+  },
+  {
+    id: "markdown-posts",
+    category: "Features",
+    question: "Wird Markdown in RPG-Posts automatisch formatiert?",
+    answer:
+      "Nein. RPG-Posttexte werden aktuell als sicherer Text mit Zeilenumbrüchen angezeigt. Schreibweisen wie **fett** oder *kursiv* werden nicht in typografische Markdown-Formatierung umgewandelt. Für gestaltete Inhalte kannst du den Post-Frame verwenden.",
+  },
+  {
+    id: "post-frames",
+    category: "Features",
+    question: "Was sind RPG-Post-Frames und welche Codes gibt es?",
+    answer:
+      "Frames sind HTML/CSS-Vorlagen für RPG-Beiträge. Lorelia kennt {{TEXT}}, {{CHAR_NAME}}, {{PORTRAIT}}, {{AGE}}, {{GENDER}} und {{TAGS}} sowie die entsprechenden Tags <rp-text>, <rp-portrait>, <rp-age>, <rp-gender> und <rp-tags>. Den Custom-Codes-Guide oben findest du mit kopierbaren Beispielen.",
+  },
+];
+
 function RetroButton({
   children,
   className = "",
@@ -1391,6 +1557,11 @@ export default function Home() {
   );
   const [isAdmin, setIsAdmin] = useState(false);
   const [adminSearch, setAdminSearch] = useState("");
+  const [faqSearch, setFaqSearch] = useState("");
+  const [expandedFaqId, setExpandedFaqId] = useState<string | null>(null);
+  const [activeGuideId, setActiveGuideId] = useState<GuideId | null>(null);
+  const [copiedItemId, setCopiedItemId] = useState<string | null>(null);
+  const [guideCopyError, setGuideCopyError] = useState("");
   const [adminProfile, setAdminProfile] = useState<AdminProfile | null>(null);
   const [adminManagementBusy, setAdminManagementBusy] = useState(false);
   const [adminManagementError, setAdminManagementError] = useState("");
@@ -1639,6 +1810,26 @@ export default function Home() {
     if (!activeRpgId) return;
     setRpgInfoDrafts((current) => ({ ...current, [activeRpgId]: draft }));
   };
+
+  useEffect(() => {
+    const openFaqFromHash = () => {
+      const faqId = window.location.hash.startsWith("#faq-")
+        ? window.location.hash.slice("#faq-".length)
+        : "";
+      if (!faqItems.some((faq) => faq.id === faqId)) return;
+      setTabs((currentTabs) =>
+        currentTabs.includes("guide") ? currentTabs : [...currentTabs, "guide"],
+      );
+      setActiveTab("guide");
+      setExpandedFaqId(faqId);
+    };
+    const frameId = window.requestAnimationFrame(openFaqFromHash);
+    window.addEventListener("hashchange", openFaqFromHash);
+    return () => {
+      window.cancelAnimationFrame(frameId);
+      window.removeEventListener("hashchange", openFaqFromHash);
+    };
+  }, []);
 
   useEffect(() => {
     if (activeTab !== "profile" || isProfileEditing) {
@@ -3171,6 +3362,39 @@ export default function Home() {
     setCharacterSheetDraft(null);
     setCharacterSheetEditing(false);
     setProfileMenuOpen(false);
+  };
+
+  const copyGuideText = async (text: string, itemId: string) => {
+    setGuideCopyError("");
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedItemId(itemId);
+    } catch (error: unknown) {
+      setCopiedItemId(null);
+      setGuideCopyError(
+        error instanceof Error
+          ? `Kopieren nicht möglich: ${error.message}`
+          : "Kopieren nicht möglich. Bitte prüfe die Zwischenablage-Berechtigung.",
+      );
+    }
+  };
+
+  const openFaqLink = (faqId: string) => {
+    const faq = faqItems.find((item) => item.id === faqId);
+    if (!faq) return;
+    openTab("guide");
+    setActiveGuideId(null);
+    setFaqSearch("");
+    setExpandedFaqId(faqId);
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${window.location.search}#faq-${faqId}`,
+    );
+    void copyGuideText(
+      `${window.location.origin}${window.location.pathname}${window.location.search}#faq-${faqId}`,
+      `faq-${faqId}`,
+    );
   };
 
   const closeTab = (tab: TabId) => {
@@ -7011,43 +7235,280 @@ export default function Home() {
 
             {activeTab === "guide" && (
               <div className="mx-auto max-w-[900px] space-y-3 pb-20">
-                <h1 className="text-lg font-bold">FAQ &amp; Guides</h1>
-                <section className={`${raised} space-y-2 p-3`}>
-                  <h2 className="font-bold">Lorelia verwenden</h2>
-                  <p className="leading-5 text-[#cbd5e1]">
-                    Das Dashboard ist dein Einstieg: Über Schnellzugriffe öffnest du RPGs,
-                    Nachrichten, dein Profil, den Vault und diese Anleitungen. In RPGs
-                    kannst du Geschichten anlegen, Beiträge schreiben und mit anderen
-                    Mitgliedern zusammenarbeiten.
-                  </p>
-                </section>
-                <section className={`${raised} space-y-2 p-3`}>
-                  <h2 className="font-bold">Charakter-Vault</h2>
-                  <p className="leading-5 text-[#cbd5e1]">
-                    Öffne den Vault über den Schnellzugriff oder das Atelier rechts.
-                    Dort kannst du deine Charaktere und Steckbriefe sammeln, ordnen und
-                    bearbeiten. In einem RPG kannst du eine Rolle direkt aus dem Vault
-                    importieren.
-                  </p>
-                </section>
-                <section className={`${raised} space-y-2 p-3`}>
-                  <h2 className="font-bold">HTML/CSS-Profil-Editor</h2>
-                  <p className="leading-5 text-[#cbd5e1]">
-                    Öffne „Mein Profil“ und aktiviere den Bearbeitungsmodus über das
-                    Stift-Symbol. Im Bereich „Design“ kannst du HTML/CSS anpassen und
-                    die Vorschau prüfen. Speichere deine Änderungen über das
-                    Häkchen-Symbol. Über die Profil-Tabs wechselst du außerdem zu
-                    deinen Daten und Bildern.
-                  </p>
-                </section>
-                <section className={`${raised} space-y-2 p-3`}>
-                  <h2 className="font-bold">Kontoeinstellungen</h2>
-                  <p className="leading-5 text-[#cbd5e1]">
-                    E-Mail-Adresse, Passwortänderung und Abmelden findest du im Tab
-                    „Einstellungen“. Schreibst du fest? Öffne „Nachrichten“ für
-                    Einzelchats, Gruppen und RPG-Chats.
-                  </p>
-                </section>
+                {activeGuideId ? (
+                  guides
+                    .filter((guide) => guide.id === activeGuideId)
+                    .map((guide) => (
+                      <article key={guide.id} className="space-y-3">
+                        <RetroButton
+                          type="button"
+                          onClick={() => setActiveGuideId(null)}
+                          className="flex items-center gap-1"
+                        >
+                          <ArrowLeft size={13} /> Zurück zu FAQ &amp; Guides
+                        </RetroButton>
+                        <header className={`${raised} flex items-center gap-3 p-4`}>
+                          <span className="flex size-10 shrink-0 items-center justify-center border-2 border-[#60a5fa] bg-[#14213a] text-[#93c5fd]">
+                            <guide.icon size={20} />
+                          </span>
+                          <div>
+                            <h1 className="text-lg font-bold">{guide.title}</h1>
+                            <p className="text-[11px] text-[#94a3b8]">
+                              {guide.description}
+                            </p>
+                          </div>
+                        </header>
+                        <p className={`${raised} p-3 leading-5 text-[#cbd5e1]`}>
+                          {guide.intro}
+                        </p>
+                        {guide.examples.map((example, index) => {
+                          const itemId = `guide-${guide.id}-${index}`;
+                          return (
+                            <section
+                              key={itemId}
+                              className={`${raised} space-y-2 p-3`}
+                            >
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h2 className="min-w-0 flex-1 font-bold">
+                                  {example.title}
+                                </h2>
+                                <RetroButton
+                                  type="button"
+                                  onClick={() =>
+                                    void copyGuideText(example.code, itemId)
+                                  }
+                                  className="flex items-center gap-1"
+                                >
+                                  {copiedItemId === itemId ? (
+                                    <Check size={13} />
+                                  ) : (
+                                    <Copy size={13} />
+                                  )}
+                                  {copiedItemId === itemId
+                                    ? "Kopiert"
+                                    : "Beispiel kopieren"}
+                                </RetroButton>
+                              </div>
+                              <pre className={`${inset} overflow-x-auto p-3 font-mono text-[11px] leading-5 whitespace-pre-wrap`}>
+                                <code>{example.code}</code>
+                              </pre>
+                            </section>
+                          );
+                        })}
+                        {guideCopyError && (
+                          <p role="alert" className="text-[11px] text-[#fca5a5]">
+                            {guideCopyError}
+                          </p>
+                        )}
+                      </article>
+                    ))
+                ) : (
+                  <>
+                    <header>
+                      <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#60a5fa]">
+                        Lorelia-Wissensbereich
+                      </p>
+                      <h1 className="text-lg font-bold">FAQ &amp; Guides</h1>
+                      <p className="mt-1 text-[11px] text-[#94a3b8]">
+                        Entdecke Anleitungen und finde Antworten rund um Lorelia.
+                      </p>
+                    </header>
+                    <section className="space-y-2">
+                      <h2 className="flex items-center gap-2 text-sm font-bold">
+                        <BookOpen size={15} className="text-[#60a5fa]" />
+                        Guides
+                      </h2>
+                      <div className="grid gap-2 md:grid-cols-3">
+                        {guides.map((guide) => (
+                          <button
+                            key={guide.id}
+                            type="button"
+                            onClick={() => {
+                              setGuideCopyError("");
+                              setActiveGuideId(guide.id);
+                            }}
+                            className={`${raised} group flex min-h-32 flex-col items-start gap-3 p-3 text-left transition-colors hover:border-t-[#60a5fa] hover:border-l-[#60a5fa] hover:bg-[#1b2942] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#60a5fa]`}
+                          >
+                            <span className="flex size-9 items-center justify-center border border-[#2f3e63] bg-[#0c0f17] text-[#60a5fa] transition-colors group-hover:border-[#60a5fa]">
+                              <guide.icon size={18} />
+                            </span>
+                            <span>
+                              <span className="block font-bold">{guide.title}</span>
+                              <span className="mt-1 block text-[11px] leading-4 text-[#94a3b8]">
+                                {guide.description}
+                              </span>
+                            </span>
+                            <span className="mt-auto flex items-center gap-1 text-[10px] font-semibold text-[#93c5fd]">
+                              Guide öffnen <ChevronRight size={12} />
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+
+                    <section className="space-y-3 pt-2">
+                      <div>
+                        <h2 className="flex items-center gap-2 text-sm font-bold">
+                          <MessageCircle
+                            size={15}
+                            className="text-[#60a5fa]"
+                          />
+                          FAQ
+                        </h2>
+                        <p className="mt-1 text-[11px] text-[#94a3b8]">
+                          Antworten zu Konto, Chats, RPGs und Features.
+                        </p>
+                      </div>
+                      <label className={`${inset} flex h-10 items-center gap-2 px-3`}>
+                        <Search
+                          size={15}
+                          aria-hidden="true"
+                          className="shrink-0 text-[#94a3b8]"
+                        />
+                        <input
+                          type="search"
+                          value={faqSearch}
+                          onChange={(event) => setFaqSearch(event.target.value)}
+                          placeholder="FAQ durchsuchen"
+                          aria-label="FAQ durchsuchen"
+                          className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-[#64748b]"
+                        />
+                        {faqSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setFaqSearch("")}
+                            aria-label="FAQ-Suche leeren"
+                            className="text-[#94a3b8] hover:text-white"
+                          >
+                            <X size={14} />
+                          </button>
+                        )}
+                      </label>
+                      {guideCopyError && (
+                        <p role="alert" className="text-[11px] text-[#fca5a5]">
+                          {guideCopyError}
+                        </p>
+                      )}
+                      <div className="space-y-4">
+                        {faqCategories.map((category) => {
+                          const matchingFaqs = faqItems.filter((faq) => {
+                            const query = faqSearch.trim().toLowerCase();
+                            return (
+                              faq.category === category &&
+                              `${faq.question} ${faq.answer} ${faq.category}`
+                                .toLowerCase()
+                                .includes(query)
+                            );
+                          });
+                          if (matchingFaqs.length === 0) return null;
+                          return (
+                            <section
+                              key={category}
+                              aria-label={`FAQ-Kategorie ${category}`}
+                              className="space-y-1.5"
+                            >
+                              <h3 className="px-1 text-[10px] font-bold uppercase tracking-wider text-[#94a3b8]">
+                                {category}
+                              </h3>
+                              {matchingFaqs.map((faq) => {
+                                const isOpen = expandedFaqId === faq.id;
+                                return (
+                                  <article
+                                    key={faq.id}
+                                    id={`faq-${faq.id}`}
+                                    className={`${raised} overflow-hidden`}
+                                  >
+                                    <div className="flex items-center gap-1 p-1">
+                                      <button
+                                        type="button"
+                                        aria-expanded={isOpen}
+                                        aria-controls={`faq-answer-${faq.id}`}
+                                        onClick={() =>
+                                          setExpandedFaqId(
+                                            isOpen ? null : faq.id,
+                                          )
+                                        }
+                                        className="flex min-h-10 min-w-0 flex-1 items-center gap-2 p-1.5 text-left hover:bg-[#1b2942] focus-visible:outline-2 focus-visible:outline-[#60a5fa]"
+                                      >
+                                        <span className="flex size-6 shrink-0 items-center justify-center border border-[#2f3e63] bg-[#0c0f17] text-[11px] font-bold text-[#60a5fa]">
+                                          ?
+                                        </span>
+                                        <span className="min-w-0 flex-1 text-xs font-semibold">
+                                          {faq.question}
+                                        </span>
+                                        {faq.isNew && (
+                                          <span className="shrink-0 border border-[#991b1b] bg-[#7f1d1d] px-1.5 py-0.5 text-[9px] font-bold uppercase text-[#fecaca]">
+                                            Neu
+                                          </span>
+                                        )}
+                                        <ChevronDown
+                                          size={15}
+                                          aria-hidden="true"
+                                          className={`shrink-0 text-[#94a3b8] transition-transform duration-300 ${
+                                            isOpen ? "rotate-180" : ""
+                                          }`}
+                                        />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        title="Direktlink kopieren und Frage öffnen"
+                                        aria-label={`Link zu „${faq.question}“ kopieren und Frage öffnen`}
+                                        onClick={() => openFaqLink(faq.id)}
+                                        className="flex min-h-8 shrink-0 items-center gap-1 border border-[#2f3e63] px-2 text-[10px] text-[#bfdbfe] transition-colors hover:border-[#60a5fa] hover:bg-[#14213a]"
+                                      >
+                                        {copiedItemId === `faq-${faq.id}` ? (
+                                          <Check size={12} />
+                                        ) : (
+                                          <LinkIcon size={12} />
+                                        )}
+                                        <span className="hidden sm:inline">
+                                          {copiedItemId === `faq-${faq.id}`
+                                            ? "Kopiert"
+                                            : "Link kopieren"}
+                                        </span>
+                                      </button>
+                                    </div>
+                                    <div
+                                      id={`faq-answer-${faq.id}`}
+                                      aria-hidden={!isOpen}
+                                      className={`grid overflow-hidden transition-[grid-template-rows] duration-300 ease-in-out ${
+                                        isOpen
+                                          ? "grid-rows-[1fr]"
+                                          : "grid-rows-[0fr]"
+                                      }`}
+                                    >
+                                      <div className="min-h-0 overflow-hidden">
+                                        <p
+                                          className={`border-t border-[#2f3e63] px-4 py-3 pl-12 text-[11px] leading-5 text-[#cbd5e1] transition-opacity duration-300 ${
+                                            isOpen
+                                              ? "opacity-100"
+                                              : "opacity-0"
+                                          }`}
+                                        >
+                                          {faq.answer}
+                                        </p>
+                                      </div>
+                                    </div>
+                                  </article>
+                                );
+                              })}
+                            </section>
+                          );
+                        })}
+                        {!faqItems.some((faq) => {
+                          const query = faqSearch.trim().toLowerCase();
+                          return `${faq.question} ${faq.answer} ${faq.category}`
+                            .toLowerCase()
+                            .includes(query);
+                        }) && (
+                          <p className={`${raised} p-4 text-center text-xs text-[#94a3b8]`}>
+                            Keine passenden Fragen gefunden.
+                          </p>
+                        )}
+                      </div>
+                    </section>
+                  </>
+                )}
               </div>
             )}
 
