@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useCallback,
   useEffect,
   useId,
   useRef,
@@ -112,6 +113,8 @@ type FrameRow = Database["public"]["Tables"]["frames"]["Row"];
 type RpgPostRow = Database["public"]["Tables"]["rpg_posts"]["Row"];
 type RpgMemberRow = Database["public"]["Tables"]["rpg_members"]["Row"];
 type RpgRoleRow = Database["public"]["Tables"]["rpg_roles"]["Row"];
+type RpgRequestRow = Database["public"]["Tables"]["rpg_requests"]["Row"];
+type RpgApplicationRow = Database["public"]["Tables"]["rpg_applications"]["Row"];
 type RpgChapterRow = Database["public"]["Tables"]["rpg_chapters"]["Row"];
 type RpgOocMessageRow = Database["public"]["Tables"]["rpg_ooc_messages"]["Row"];
 type CommunityGroupRow = Database["public"]["Tables"]["community_groups"]["Row"];
@@ -1647,6 +1650,26 @@ export default function Home() {
   const [activeRpgError, setActiveRpgError] = useState("");
   const [rpgSubtabsById, setRpgSubtabsById] = useState<Record<string, RpgSubtab>>({});
   const [rpgMemberships, setRpgMemberships] = useState<RpgMemberRow[]>([]);
+  const [activeRpgMembers, setActiveRpgMembers] = useState<RpgMemberRow[]>([]);
+  const [rpgRequests, setRpgRequests] = useState<RpgRequestRow[]>([]);
+  const [rpgApplications, setRpgApplications] = useState<RpgApplicationRow[]>([]);
+  const [rpgApplicationNotifications, setRpgApplicationNotifications] =
+    useState<RpgApplicationRow[]>([]);
+  const [rpgNotificationError, setRpgNotificationError] = useState("");
+  const [rpgSocialPanelMount, setRpgSocialPanelMount] =
+    useState<HTMLDivElement | null>(null);
+  const [rpgRequestSaving, setRpgRequestSaving] = useState(false);
+  const [rpgApplicationSaving, setRpgApplicationSaving] = useState(false);
+  const [showRpgRequestForm, setShowRpgRequestForm] = useState(false);
+  const [editingRpgRequestId, setEditingRpgRequestId] = useState<string | null>(null);
+  const [rpgRequestTitleDraft, setRpgRequestTitleDraft] = useState("");
+  const [rpgRequestDescriptionDraft, setRpgRequestDescriptionDraft] = useState("");
+  const [applicationRequest, setApplicationRequest] = useState<RpgRequestRow | null>(null);
+  const [applicationCharacterId, setApplicationCharacterId] = useState("");
+  const [applicationNewCharacterName, setApplicationNewCharacterName] = useState("");
+  const [applicationMessage, setApplicationMessage] = useState("");
+  const [applicationUsesNewCharacter, setApplicationUsesNewCharacter] =
+    useState(false);
   const [rpgRoles, setRpgRoles] = useState<RpgRoleRow[]>([]);
   const [rpgChapters, setRpgChapters] = useState<RpgChapterRow[]>([]);
   const [rpgOocMessages, setRpgOocMessages] = useState<RpgOocMessageRow[]>([]);
@@ -2517,7 +2540,8 @@ export default function Home() {
     const client = supabase;
     let active = true;
     const loadRpgSections = async () => {
-      const [rolesResult, chaptersResult] = await Promise.all([
+      const [rolesResult, chaptersResult, membersResult, requestsResult, applicationsResult] =
+        await Promise.all([
         client
           .from("rpg_roles")
           .select("*")
@@ -2528,9 +2552,30 @@ export default function Home() {
           .select("*")
           .eq("rpg_id", activeRpgId)
           .order("position", { ascending: true }),
+        client
+          .from("rpg_members")
+          .select("*")
+          .eq("rpg_id", activeRpgId)
+          .order("created_at", { ascending: true }),
+        client
+          .from("rpg_requests")
+          .select("*")
+          .eq("rpg_id", activeRpgId)
+          .order("created_at", { ascending: true }),
+        client
+          .from("rpg_applications")
+          .select("*")
+          .eq("rpg_id", activeRpgId)
+          .order("created_at", { ascending: false }),
       ]);
       if (!active) return;
-      const errors = [rolesResult.error, chaptersResult.error].filter(
+      const errors = [
+        rolesResult.error,
+        chaptersResult.error,
+        membersResult.error,
+        requestsResult.error,
+        applicationsResult.error,
+      ].filter(
         (error) => error !== null,
       );
       if (errors.length > 0) {
@@ -2540,6 +2585,29 @@ export default function Home() {
       }
       setRpgRoles(rolesResult.data ?? []);
       setRpgChapters(chaptersResult.data ?? []);
+      setActiveRpgMembers(membersResult.data ?? []);
+      if (!membersResult.error) {
+        const currentMembership = (membersResult.data ?? []).find(
+          (member) => member.user_id === userId,
+        );
+        setRpgMemberships((current) => {
+          const existingMembership = current.find(
+            (member) => member.rpg_id === activeRpgId,
+          );
+          if (
+            existingMembership?.created_at === currentMembership?.created_at &&
+            Boolean(existingMembership) === Boolean(currentMembership)
+          ) {
+            return current;
+          }
+          return [
+            ...current.filter((member) => member.rpg_id !== activeRpgId),
+            ...(currentMembership ? [currentMembership] : []),
+          ];
+        });
+      }
+      setRpgRequests(requestsResult.data ?? []);
+      setRpgApplications(applicationsResult.data ?? []);
     };
 
     void loadRpgSections().catch((error: unknown) => {
@@ -2550,11 +2618,72 @@ export default function Home() {
           : "RPG-Rollen und Kapitel konnten nicht geladen werden.",
       );
     });
+    const intervalId = window.setInterval(() => {
+      void loadRpgSections().catch((error: unknown) => {
+        if (!active) return;
+        setActiveRpgError(
+          error instanceof Error
+            ? error.message
+            : "RPG-Bereiche konnten nicht aktualisiert werden.",
+        );
+      });
+    }, 15000);
 
     return () => {
       active = false;
+      window.clearInterval(intervalId);
     };
   }, [activeRpgId, rpgMemberships, userId]);
+
+  useEffect(() => {
+    if (!supabase || !userId) return;
+    const ownedRpgIds = rpgs
+      .filter((rpg) => rpg.user_id === userId)
+      .map((rpg) => rpg.id);
+    if (ownedRpgIds.length === 0) {
+      return;
+    }
+
+    const client = supabase;
+    let active = true;
+    let refreshing = false;
+    const loadNotifications = async () => {
+      if (refreshing) return;
+      refreshing = true;
+      try {
+        const { data, error } = await client
+          .from("rpg_applications")
+          .select("*")
+          .in("rpg_id", ownedRpgIds)
+          .eq("status", "pending")
+          .order("created_at", { ascending: false });
+        if (!active) return;
+        if (error) {
+          setRpgNotificationError(error.message);
+        } else {
+          setRpgApplicationNotifications(data);
+          setRpgNotificationError("");
+        }
+      } catch (error: unknown) {
+        if (active) {
+          setRpgNotificationError(
+            error instanceof Error
+              ? error.message
+              : "RPG-Bewerbungen konnten nicht geladen werden.",
+          );
+        }
+      } finally {
+        refreshing = false;
+      }
+    };
+
+    void loadNotifications();
+    const intervalId = window.setInterval(() => void loadNotifications(), 15000);
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+    };
+  }, [rpgs, userId]);
 
   useEffect(() => {
     if (
@@ -3352,6 +3481,230 @@ export default function Home() {
     }
   };
 
+  const saveRpgRequest = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!supabase || !userId || !activeRpg || !activeRpgIsOwner) {
+      setActiveRpgError("Nur die Spielleitung kann Gesuche verwalten.");
+      return;
+    }
+    const title = rpgRequestTitleDraft.trim();
+    const description = rpgRequestDescriptionDraft.trim();
+    if (!title) {
+      setActiveRpgError("Der Gesuch-Titel darf nicht leer sein.");
+      return;
+    }
+
+    setRpgRequestSaving(true);
+    setActiveRpgError("");
+    try {
+      const requestId = editingRpgRequestId;
+      const result = requestId
+        ? await supabase
+            .from("rpg_requests")
+            .update({ title, description })
+            .eq("id", requestId)
+            .eq("rpg_id", activeRpg.id)
+            .select()
+            .single()
+        : await supabase
+            .from("rpg_requests")
+            .insert({
+              rpg_id: activeRpg.id,
+              created_by: userId,
+              title,
+              description,
+            })
+            .select()
+            .single();
+      if (result.error) {
+        setActiveRpgError(result.error.message);
+        return;
+      }
+      setRpgRequests((current) =>
+        requestId
+          ? current.map((request) =>
+              request.id === result.data.id ? result.data : request,
+            )
+          : [...current, result.data],
+      );
+      setRpgRequestTitleDraft("");
+      setRpgRequestDescriptionDraft("");
+      setEditingRpgRequestId(null);
+      setShowRpgRequestForm(false);
+      setActionMessage(requestId ? "Gesuch wurde aktualisiert." : "Gesuch wurde erstellt.");
+    } catch (error: unknown) {
+      setActiveRpgError(
+        error instanceof Error ? error.message : "Das Gesuch konnte nicht gespeichert werden.",
+      );
+    } finally {
+      setRpgRequestSaving(false);
+    }
+  };
+
+  const setRpgRequestOpen = async (request: RpgRequestRow, isOpen: boolean) => {
+    if (!supabase || !userId || !activeRpgIsOwner) {
+      setActiveRpgError("Nur die Spielleitung kann den Status eines Gesuchs ändern.");
+      return;
+    }
+    try {
+      const { data, error } = await supabase
+        .from("rpg_requests")
+        .update({ is_open: isOpen })
+        .eq("id", request.id)
+        .eq("rpg_id", request.rpg_id)
+        .select()
+        .single();
+      if (error) {
+        setActiveRpgError(error.message);
+        return;
+      }
+      setRpgRequests((current) =>
+        current.map((item) => (item.id === data.id ? data : item)),
+      );
+    } catch (error: unknown) {
+      setActiveRpgError(
+        error instanceof Error ? error.message : "Der Gesuch-Status konnte nicht geändert werden.",
+      );
+    }
+  };
+
+  const submitRpgApplication = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!supabase || !userId || !applicationRequest) {
+      setActiveRpgError("Zum Bewerben ist eine aktive Anmeldung erforderlich.");
+      return;
+    }
+    const proposedName = applicationNewCharacterName.trim();
+    const selectedCharacter = characters.find(
+      (character) => character.id === applicationCharacterId,
+    );
+    if (applicationUsesNewCharacter && !proposedName) {
+      setActiveRpgError("Bitte gib einen Namen für deinen neuen Charakter an.");
+      return;
+    }
+    if (!applicationUsesNewCharacter && !selectedCharacter) {
+      setActiveRpgError("Bitte wähle einen Charakter aus deinem Vault aus.");
+      return;
+    }
+
+    setRpgApplicationSaving(true);
+    setActiveRpgError("");
+    try {
+      const { data, error } = await supabase
+        .from("rpg_applications")
+        .insert({
+          request_id: applicationRequest.id,
+          rpg_id: applicationRequest.rpg_id,
+          applicant_id: userId,
+          character_id: applicationUsesNewCharacter ? null : applicationCharacterId,
+          character_name: applicationUsesNewCharacter ? null : selectedCharacter?.name,
+          character_avatar_url: applicationUsesNewCharacter
+            ? null
+            : selectedCharacter?.avatar_url,
+          proposed_character_name: applicationUsesNewCharacter ? proposedName : null,
+          message: applicationMessage.trim(),
+        })
+        .select()
+        .single();
+      if (error) {
+        setActiveRpgError(
+          error.code === "23505"
+            ? "Du hast dich auf dieses Gesuch bereits beworben."
+            : error.message,
+        );
+        return;
+      }
+      setRpgApplications((current) => [data, ...current]);
+      setApplicationRequest(null);
+      setApplicationMessage("");
+      setApplicationNewCharacterName("");
+      setActionMessage("Deine Bewerbung wurde an die Spielleitung gesendet.");
+    } catch (error: unknown) {
+      setActiveRpgError(
+        error instanceof Error ? error.message : "Die Bewerbung konnte nicht gesendet werden.",
+      );
+    } finally {
+      setRpgApplicationSaving(false);
+    }
+  };
+
+  const reviewRpgApplication = async (
+    application: RpgApplicationRow,
+    accept: boolean,
+  ) => {
+    if (!supabase || !userId || !activeRpgIsOwner) {
+      setActiveRpgError("Nur die Spielleitung kann Bewerbungen bearbeiten.");
+      return;
+    }
+    setActiveRpgError("");
+    try {
+      const { error } = await supabase.rpc("review_rpg_application", {
+        p_application_id: application.id,
+        p_accept: accept,
+      });
+      if (error) {
+        setActiveRpgError(error.message);
+        return;
+      }
+      setRpgApplications((current) =>
+        current.map((item) =>
+          item.id === application.id
+            ? { ...item, status: accept ? "accepted" : "rejected" }
+            : item,
+        ),
+      );
+      setRpgApplicationNotifications((current) =>
+        current.filter((item) => item.id !== application.id),
+      );
+      if (accept && activeRpgId) {
+        const [membersResult, rolesResult] = await Promise.all([
+          supabase.from("rpg_members").select("*").eq("rpg_id", activeRpgId),
+          supabase.from("rpg_roles").select("*").eq("rpg_id", activeRpgId),
+        ]);
+        const refreshErrors = [
+          membersResult.error,
+          rolesResult.error,
+        ].filter((error) => error !== null);
+        if (refreshErrors.length > 0) {
+          setActiveRpgError(refreshErrors.map((error) => error.message).join(" · "));
+          return;
+        }
+        setActiveRpgMembers(membersResult.data ?? []);
+        setRpgRoles(rolesResult.data ?? []);
+      }
+      setActionMessage(
+        accept ? "Bewerbung angenommen; Mitglied und Rolle wurden hinzugefügt." : "Bewerbung wurde abgelehnt.",
+      );
+    } catch (error: unknown) {
+      setActiveRpgError(
+        error instanceof Error ? error.message : "Die Bewerbung konnte nicht bearbeitet werden.",
+      );
+    }
+  };
+
+  const copyRpgInviteLink = async () => {
+    if (!supabase || !userId || !activeRpgId) {
+      setActiveRpgError("Zum Erstellen eines Einladungslinks ist eine aktive Anmeldung erforderlich.");
+      return;
+    }
+    try {
+      const { data: token, error } = await supabase.rpc(
+        "get_or_create_rpg_invite",
+        { p_rpg_id: activeRpgId },
+      );
+      if (error) throw error;
+      const link = `${window.location.origin}${window.location.pathname}?invite=${encodeURIComponent(token)}`;
+      await navigator.clipboard.writeText(link);
+      setActionMessage("Einladungslink wurde kopiert.");
+    } catch (error: unknown) {
+      setActiveRpgError(
+        error instanceof Error
+          ? `Der Einladungslink konnte nicht kopiert werden: ${error.message}`
+          : "Der Einladungslink konnte nicht kopiert werden.",
+      );
+    }
+  };
+
   const saveRpgSettings = async () => {
     const rpg = rpgs.find((item) => item.id === activeRpgId);
     if (!supabase || !userId || !rpg || rpg.user_id !== userId) {
@@ -3528,7 +3881,7 @@ export default function Home() {
     }
   };
 
-  const joinAndOpenRpg = async (rpgId: string) => {
+  const joinAndOpenRpg = useCallback(async (rpgId: string) => {
     if (!supabase || !userId) {
       setDataError("Zum Öffnen ist eine aktive Anmeldung erforderlich.");
       return false;
@@ -3591,9 +3944,47 @@ export default function Home() {
     setLeftOpen(false);
     setRightOpen(false);
     setRpgSubtabsById((current) => ({ ...current, [rpgId]: "Posts" }));
-    openTab(`rpg:${rpgId}`);
+    const rpgTab = `rpg:${rpgId}` as const;
+    setTabs((currentTabs) =>
+      currentTabs.includes(rpgTab) ? currentTabs : [...currentTabs, rpgTab],
+    );
+    setActiveTab(rpgTab);
+    setCharacterSheetTarget(null);
+    setCharacterSheetDraft(null);
+    setCharacterSheetEditing(false);
+    setProfileMenuOpen(false);
     return true;
-  };
+  }, [rpgMemberships, rpgs, userId]);
+
+  useEffect(() => {
+    if (!userId || !supabase) return;
+    const client = supabase;
+    const inviteToken = new URLSearchParams(window.location.search).get("invite");
+    if (!inviteToken) return;
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${window.location.hash}`,
+    );
+    void Promise.resolve().then(async () => {
+      try {
+        const { data: rpgId, error } = await client.rpc("join_rpg_by_invite", {
+          p_token: inviteToken,
+        });
+        if (error) {
+          setDataError(error.message);
+          return;
+        }
+        await joinAndOpenRpg(rpgId);
+      } catch (error: unknown) {
+        setDataError(
+          error instanceof Error
+            ? error.message
+            : "Der RPG-Einladungslink konnte nicht geöffnet werden.",
+        );
+      }
+    });
+  }, [joinAndOpenRpg, userId]);
 
   const openLeftSidebar = (tab: LeftPanelTab = leftTab) => {
     setLeftTab(tab);
@@ -4834,6 +5225,24 @@ export default function Home() {
   const activeRpgIsMember =
     activeRpgIsOwner ||
     rpgMemberships.some((member) => member.rpg_id === activeRpgId);
+  const activeRpgPlayerIds = Array.from(
+    new Set([
+      ...(activeRpg?.user_id ? [activeRpg.user_id] : []),
+      ...activeRpgMembers
+        .filter((member) => member.rpg_id === activeRpgId)
+        .map((member) => member.user_id),
+    ]),
+  );
+  const activeRpgApplications = rpgApplications.filter(
+    (application) => application.rpg_id === activeRpgId,
+  );
+  const visibleRpgApplicationNotifications = rpgApplicationNotifications.filter(
+    (application) =>
+      userId &&
+      rpgs.some(
+        (rpg) => rpg.id === application.rpg_id && rpg.user_id === userId,
+      ),
+  );
   const selectedSheetRpgRole =
     characterSheetTarget?.kind === "rpg" && characterSheetTarget.id
       ? rpgRoles.find((role) => role.id === characterSheetTarget.id)
@@ -5305,9 +5714,11 @@ export default function Home() {
                   }
                 }}
               >
-                {unreadMessages.length > 0 && (
+                {unreadMessages.length + visibleRpgApplicationNotifications.length > 0 && (
                   <span className="absolute -right-1 -top-1 flex min-w-4 items-center justify-center border border-[#2f3e63] bg-[#ef4444] px-1 text-[9px] font-bold text-[#eef2ff]">
-                    {unreadMessages.length > 99 ? "99+" : unreadMessages.length}
+                    {unreadMessages.length + visibleRpgApplicationNotifications.length > 99
+                      ? "99+"
+                      : unreadMessages.length + visibleRpgApplicationNotifications.length}
                   </span>
                 )}
               </IconButton>
@@ -5324,10 +5735,51 @@ export default function Home() {
                       disabled={unreadMessages.length === 0}
                       className="text-[10px] text-[#93c5fd] hover:text-[#eef2ff] disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      Alle als gelesen markieren
+                      Nachrichten als gelesen markieren
                     </button>
                   </div>
                   <div className="max-h-72 space-y-1 overflow-y-auto">
+                    {rpgNotificationError && (
+                      <p role="alert" className="p-2 text-[10px] text-[#fecaca]">
+                        RPG-Bewerbungen: {rpgNotificationError}
+                      </p>
+                    )}
+                    {visibleRpgApplicationNotifications.slice(0, 20).map((application) => {
+                      const applicant = profilesById.get(application.applicant_id);
+                      const rpg = rpgs.find((item) => item.id === application.rpg_id);
+                      const applicantName =
+                        applicant?.display_name || applicant?.username || "Jemand";
+                      return (
+                        <button
+                          key={application.id}
+                          onClick={() => {
+                            setNotificationsOpen(false);
+                            void joinAndOpenRpg(application.rpg_id);
+                          }}
+                          className={`${inset} flex w-full items-start gap-2 p-2 text-left hover:border-[#60a5fa]`}
+                        >
+                          <Avatar
+                            initials={applicantName.slice(0, 2).toUpperCase()}
+                            size="size-8"
+                            imageUrl={applicant?.avatar_url}
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block font-bold">
+                              Neue RPG-Bewerbung von {applicantName}
+                            </span>
+                            <span className="block truncate text-[#94a3b8]">
+                              {rpg?.title || "RPG"} ·{" "}
+                              {application.character_name ||
+                                application.proposed_character_name ||
+                                "Charakter"}
+                            </span>
+                            <span className="mt-1 block text-[9px] text-[#64748b]">
+                              {new Date(application.created_at).toLocaleString("de-DE")}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })}
                     {unreadMessages.slice(0, 20).map((message) => {
                       const sender = profilesById.get(message.sender_id);
                       if (!sender) return null;
@@ -5358,11 +5810,12 @@ export default function Home() {
                         </button>
                       );
                     })}
-                    {unreadMessages.length === 0 && (
+                    {unreadMessages.length === 0 &&
+                      visibleRpgApplicationNotifications.length === 0 && (
                       <p className="p-3 text-center text-[#94a3b8]">
-                        Keine ungelesenen Nachrichten.
+                        Keine neuen Benachrichtigungen.
                       </p>
-                    )}
+                      )}
                   </div>
                 </div>
               )}
@@ -5411,6 +5864,331 @@ export default function Home() {
             />
           </div>
         </header>
+
+        {activeRpg &&
+          rpgSocialPanelMount &&
+          createPortal(
+            <div className="mx-auto w-full max-w-[1100px] space-y-3">
+        <section className={`${raised} space-y-3 p-3`}>
+          <header className="flex flex-wrap items-center gap-2">
+            <div className="mr-auto">
+              <h2 className="font-bold">Gesuche</h2>
+              <p className="text-[10px] text-[#94a3b8]">
+                Offene Rollen und Bewerbungen für {activeRpg.title}
+              </p>
+            </div>
+            {activeRpgIsOwner && (
+              <RetroButton
+                onClick={() => void copyRpgInviteLink()}
+                className="flex items-center gap-1"
+              >
+                <Copy size={12} /> Einladungslink kopieren
+              </RetroButton>
+            )}
+            {activeRpgIsOwner && (
+              <RetroButton
+                onClick={() => {
+                  setEditingRpgRequestId(null);
+                  setRpgRequestTitleDraft("");
+                  setRpgRequestDescriptionDraft("");
+                  setShowRpgRequestForm((show) => !show);
+                }}
+                className="flex items-center gap-1"
+              >
+                <Plus size={12} /> Gesuch erstellen
+              </RetroButton>
+            )}
+          </header>
+
+          {(showRpgRequestForm || editingRpgRequestId) &&
+            activeRpgIsOwner && (
+              <form
+                onSubmit={saveRpgRequest}
+                className={`${inset} grid gap-2 p-3`}
+              >
+                <label className="grid gap-1 text-[10px] font-bold">
+                  Gesuch / Rolle
+                  <input
+                    required
+                    maxLength={120}
+                    value={rpgRequestTitleDraft}
+                    onChange={(event) =>
+                      setRpgRequestTitleDraft(event.target.value)
+                    }
+                    className={`${raised} h-9 px-2 text-[11px] font-normal`}
+                    placeholder="+ your role +"
+                  />
+                </label>
+                <label className="grid gap-1 text-[10px] font-bold">
+                  Beschreibung
+                  <textarea
+                    maxLength={2000}
+                    rows={3}
+                    value={rpgRequestDescriptionDraft}
+                    onChange={(event) =>
+                      setRpgRequestDescriptionDraft(event.target.value)
+                    }
+                    className={`${raised} resize-y p-2 text-[11px] font-normal`}
+                    placeholder="Wen oder was sucht ihr?"
+                  />
+                </label>
+                <div className="flex justify-end gap-2">
+                  <RetroButton
+                    type="button"
+                    onClick={() => {
+                      setShowRpgRequestForm(false);
+                      setEditingRpgRequestId(null);
+                    }}
+                  >
+                    Abbrechen
+                  </RetroButton>
+                  <RetroButton type="submit" pressed disabled={rpgRequestSaving}>
+                    {rpgRequestSaving ? "Speichert ..." : "Speichern"}
+                  </RetroButton>
+                </div>
+              </form>
+            )}
+
+          {(activeRpgIsOwner
+            ? rpgRequests.filter((request) => request.rpg_id === activeRpg.id)
+            : rpgRequests.filter(
+                (request) => request.rpg_id === activeRpg.id && request.is_open,
+              )
+          ).map((request) => {
+            const ownApplication = activeRpgApplications.find(
+              (application) =>
+                application.request_id === request.id &&
+                application.applicant_id === userId,
+            );
+            const requestApplications = activeRpgApplications.filter(
+              (application) => application.request_id === request.id,
+            );
+            return (
+              <article
+                key={request.id}
+                className={`${inset} space-y-2 p-3`}
+              >
+                <div className="flex flex-wrap items-start gap-2">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="font-bold text-[#bfdbfe]">{request.title}</h3>
+                    {request.description && (
+                      <p className="mt-1 whitespace-pre-wrap text-[11px] leading-5 text-[#94a3b8]">
+                        {request.description}
+                      </p>
+                    )}
+                  </div>
+                  {activeRpgIsOwner ? (
+                    <div className="flex shrink-0 gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingRpgRequestId(request.id);
+                          setRpgRequestTitleDraft(request.title);
+                          setRpgRequestDescriptionDraft(request.description);
+                          setShowRpgRequestForm(false);
+                        }}
+                        className={`${raised} flex size-8 items-center justify-center`}
+                        aria-label={`Gesuch ${request.title} bearbeiten`}
+                      >
+                        <Pencil size={13} />
+                      </button>
+                      <RetroButton
+                        onClick={() =>
+                          void setRpgRequestOpen(request, !request.is_open)
+                        }
+                      >
+                        {request.is_open ? "Schließen" : "Wieder öffnen"}
+                      </RetroButton>
+                    </div>
+                  ) : ownApplication ? (
+                    <span className={`${raised} px-2 py-1 text-[10px] font-bold`}>
+                      {ownApplication.status === "pending"
+                        ? "Bewerbung ausstehend"
+                        : ownApplication.status === "accepted"
+                          ? "Angenommen"
+                          : "Abgelehnt"}
+                    </span>
+                  ) : (
+                    <RetroButton
+                      pressed
+                      onClick={() => {
+                        setApplicationRequest(request);
+                        setApplicationCharacterId(characters[0]?.id ?? "");
+                        setApplicationUsesNewCharacter(characters.length === 0);
+                        setApplicationNewCharacterName("");
+                        setApplicationMessage("");
+                        setActiveRpgError("");
+                      }}
+                      className="shrink-0 font-black tracking-wide"
+                    >
+                      BEWERBEN
+                    </RetroButton>
+                  )}
+                </div>
+                {activeRpgIsOwner && requestApplications.length > 0 && (
+                  <div className="space-y-2 border-t border-[#2f3e63] pt-2">
+                    <h4 className="text-[10px] font-bold uppercase tracking-wide text-[#93c5fd]">
+                      Bewerbungen ({requestApplications.length})
+                    </h4>
+                    {requestApplications.map((application) => {
+                      const applicant = profilesById.get(application.applicant_id);
+                      const applicantName =
+                        applicant?.display_name ||
+                        applicant?.username ||
+                        "Lorelia-Mitglied";
+                      return (
+                        <div
+                          key={application.id}
+                          className={`${raised} flex flex-wrap items-center gap-2 p-2`}
+                        >
+                          <Avatar
+                            initials={applicantName.slice(0, 2).toUpperCase()}
+                            imageUrl={applicant?.avatar_url}
+                            size="size-8"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-[10px] font-bold">
+                              {applicantName}{" "}
+                              <span className="font-normal text-[#94a3b8]">
+                                @{applicant?.username ?? "unbekannt"}
+                              </span>
+                            </p>
+                            <p className="text-[10px] text-[#bfdbfe]">
+                              Charakter:{" "}
+                              {application.character_name ||
+                                application.proposed_character_name ||
+                                "Vault-Charakter nicht mehr verfügbar"}
+                            </p>
+                            {application.message && (
+                              <p className="mt-1 whitespace-pre-wrap text-[10px] text-[#94a3b8]">
+                                {application.message}
+                              </p>
+                            )}
+                          </div>
+                          {application.status === "pending" ? (
+                            <div className="flex gap-1">
+                              <RetroButton
+                                pressed
+                                onClick={() =>
+                                  void reviewRpgApplication(application, true)
+                                }
+                              >
+                                Annehmen
+                              </RetroButton>
+                              <RetroButton
+                                onClick={() =>
+                                  void reviewRpgApplication(application, false)
+                                }
+                              >
+                                Ablehnen
+                              </RetroButton>
+                            </div>
+                          ) : (
+                            <span className="text-[9px] text-[#94a3b8]">
+                              {application.status === "accepted"
+                                ? "Angenommen"
+                                : "Abgelehnt"}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </article>
+            );
+          })}
+          {!rpgRequests.some(
+            (request) =>
+              request.rpg_id === activeRpg.id &&
+              (activeRpgIsOwner || request.is_open),
+          ) && (
+            <p className={`${inset} p-4 text-center text-[10px] text-[#94a3b8]`}>
+              {activeRpgIsOwner
+                ? "Noch keine Gesuche. Erstelle das erste Rollen-Gesuch."
+                : "Aktuell gibt es keine offenen Gesuche."}
+            </p>
+          )}
+        </section>
+
+        <section className={`${raised} space-y-3 p-3`}>
+          <header>
+            <h2 className="font-bold">Spieler</h2>
+            <p className="text-[10px] text-[#94a3b8]">
+              {activeRpgPlayerIds.length}{" "}
+              {activeRpgPlayerIds.length === 1 ? "Mitglied" : "Mitglieder"}
+            </p>
+          </header>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {activeRpgPlayerIds.map((playerId) => {
+              const player = profilesById.get(playerId);
+              const isOwner = playerId === activeRpg.user_id;
+              const name =
+                player?.display_name ||
+                player?.username ||
+                (playerId === userId ? profileDisplayName : "Lorelia-Mitglied");
+              const roles = activeRpgRoles.filter(
+                (role) =>
+                  role.user_id === playerId &&
+                  (role.character_id !== null || !role.is_open),
+              );
+              return (
+                <article key={playerId} className={`${inset} p-2`}>
+                  <div className="flex items-center gap-2">
+                    <Avatar
+                      initials={name.slice(0, 2).toUpperCase()}
+                      imageUrl={
+                        player?.avatar_url ||
+                        (playerId === userId ? profile.avatar_url : null)
+                      }
+                      size="size-10"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[11px] font-bold">{name}</p>
+                      <p className="truncate text-[10px] text-[#94a3b8]">
+                        @{player?.username || (playerId === userId ? profile.username : "unbekannt")}
+                      </p>
+                    </div>
+                    {isOwner && (
+                      <span className="border border-[#60a5fa] bg-[#14213a] px-2 py-1 text-[9px] font-bold text-[#bfdbfe]">
+                        Spielleitung
+                      </span>
+                    )}
+                  </div>
+                  {roles.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5 border-t border-[#2f3e63] pt-2">
+                      {roles.map((role) => (
+                        <button
+                          key={role.id}
+                          type="button"
+                          onClick={() =>
+                            openCharacterSheet(
+                              { kind: "rpg", id: role.id, rpgId: role.rpg_id },
+                              role,
+                            )
+                          }
+                          className="flex items-center gap-1.5 border border-[#2f3e63] bg-[#161d2e] px-1.5 py-1 text-[9px] hover:border-[#60a5fa]"
+                          title={`Steckbrief von ${role.name} öffnen`}
+                        >
+                          <Avatar
+                            initials={role.name.slice(0, 2).toUpperCase()}
+                            imageUrl={role.avatar_url}
+                            crop={readImageCrop(role.image_crops, "avatar")}
+                            size="size-5"
+                          />
+                          <span className="max-w-32 truncate">{role.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </section>
+            </div>,
+            rpgSocialPanelMount,
+          )}
 
         <nav
           role="tablist"
@@ -6151,6 +6929,8 @@ export default function Home() {
                         )}
                       </div>
                     </header>
+
+                    <div ref={setRpgSocialPanelMount} />
 
                     <nav
                       role="tablist"
@@ -9938,6 +10718,137 @@ export default function Home() {
           </div>
         </div>
       </div>
+      {applicationRequest &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[100] grid place-items-center bg-[#07090e]/90 p-3"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setApplicationRequest(null);
+            }}
+          >
+            <section
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="rpg-application-title"
+              className={`${raised} flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden`}
+            >
+              <header className="flex items-center gap-2 border-b border-[#2f3e63] bg-[#161d2e] p-3">
+                <Users size={16} className="text-[#60a5fa]" />
+                <div className="min-w-0 flex-1">
+                  <h2 id="rpg-application-title" className="truncate font-bold">
+                    Bewerbung · {applicationRequest.title}
+                  </h2>
+                  <p className="truncate text-[10px] text-[#94a3b8]">
+                    {activeRpg?.title || "RPG"}
+                  </p>
+                </div>
+                <IconButton
+                  icon={X}
+                  type="button"
+                  label="Bewerbung schließen"
+                  onClick={() => setApplicationRequest(null)}
+                />
+              </header>
+              <form
+                onSubmit={submitRpgApplication}
+                className="min-h-0 space-y-3 overflow-y-auto p-3"
+              >
+                <div className="flex gap-1">
+                  <RetroButton
+                    type="button"
+                    pressed={!applicationUsesNewCharacter}
+                    onClick={() => setApplicationUsesNewCharacter(false)}
+                    disabled={characters.length === 0}
+                    className="flex-1"
+                  >
+                    Aus dem Vault
+                  </RetroButton>
+                  <RetroButton
+                    type="button"
+                    pressed={applicationUsesNewCharacter}
+                    onClick={() => setApplicationUsesNewCharacter(true)}
+                    className="flex-1"
+                  >
+                    Neuer Charakter
+                  </RetroButton>
+                </div>
+                {applicationUsesNewCharacter ? (
+                  <label className="grid gap-1 text-[10px] font-bold">
+                    Charaktername
+                    <input
+                      required
+                      maxLength={120}
+                      value={applicationNewCharacterName}
+                      onChange={(event) =>
+                        setApplicationNewCharacterName(event.target.value)
+                      }
+                      className={`${inset} h-9 px-2 text-[11px] font-normal`}
+                      placeholder="Name des Charakters"
+                    />
+                  </label>
+                ) : (
+                  <label className="grid gap-1 text-[10px] font-bold">
+                    Charakter auswählen
+                    <select
+                      required
+                      value={applicationCharacterId}
+                      onChange={(event) =>
+                        setApplicationCharacterId(event.target.value)
+                      }
+                      className={`${inset} h-9 px-2 text-[11px] font-normal`}
+                    >
+                      <option value="">Charakter auswählen ...</option>
+                      {characters.map((character) => (
+                        <option key={character.id} value={character.id}>
+                          {character.name}
+                          {character.title ? ` · ${character.title}` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <label className="grid gap-1 text-[10px] font-bold">
+                  Nachricht an die Spielleitung
+                  <textarea
+                    maxLength={2000}
+                    rows={5}
+                    value={applicationMessage}
+                    onChange={(event) => setApplicationMessage(event.target.value)}
+                    className={`${inset} resize-y p-2 text-[11px] font-normal`}
+                    placeholder="Stell dich kurz vor und erzähl, warum du dabei sein möchtest."
+                  />
+                </label>
+                {activeRpgError && (
+                  <p role="alert" className="text-[10px] text-[#fecaca]">
+                    {activeRpgError}
+                  </p>
+                )}
+                <footer className="flex justify-end gap-2 border-t border-[#2f3e63] pt-3">
+                  <RetroButton
+                    type="button"
+                    onClick={() => setApplicationRequest(null)}
+                  >
+                    Abbrechen
+                  </RetroButton>
+                  <RetroButton
+                    type="submit"
+                    pressed
+                    disabled={
+                      rpgApplicationSaving ||
+                      (applicationUsesNewCharacter
+                        ? !applicationNewCharacterName.trim()
+                        : !applicationCharacterId)
+                    }
+                  >
+                    {rpgApplicationSaving ? "Sendet ..." : "Bewerbung senden"}
+                  </RetroButton>
+                </footer>
+              </form>
+            </section>
+          </div>,
+          document.body,
+        )}
       {showFrameForm && (
         <FrameCreator
           title={frameEditorId ? "Frame bearbeiten" : "Neuen Frame erstellen"}

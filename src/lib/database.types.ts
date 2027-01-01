@@ -243,6 +243,84 @@ export type Database = {
         };
         Relationships: [];
       };
+      rpg_requests: {
+        Row: {
+          id: string;
+          rpg_id: string;
+          created_by: string;
+          title: string;
+          description: string;
+          is_open: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          rpg_id: string;
+          created_by: string;
+          title: string;
+          description?: string;
+          is_open?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          rpg_id?: string;
+          created_by?: string;
+          title?: string;
+          description?: string;
+          is_open?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      rpg_applications: {
+        Row: {
+          id: string;
+          rpg_id: string;
+          request_id: string;
+          applicant_id: string;
+          character_id: string | null;
+          character_name: string | null;
+          character_avatar_url: string | null;
+          proposed_character_name: string | null;
+          message: string;
+          status: "pending" | "accepted" | "rejected";
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          rpg_id: string;
+          request_id: string;
+          applicant_id: string;
+          character_id?: string | null;
+          character_name?: string | null;
+          character_avatar_url?: string | null;
+          proposed_character_name?: string | null;
+          message?: string;
+          status?: "pending" | "accepted" | "rejected";
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          rpg_id?: string;
+          request_id?: string;
+          applicant_id?: string;
+          character_id?: string | null;
+          character_name?: string | null;
+          character_avatar_url?: string | null;
+          proposed_character_name?: string | null;
+          message?: string;
+          status?: "pending" | "accepted" | "rejected";
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       rpg_roles: {
         Row: {
           id: string;
@@ -676,6 +754,25 @@ export type Database = {
           p_is_admin: boolean;
         };
         Returns: undefined;
+      };
+      review_rpg_application: {
+        Args: {
+          p_application_id: string;
+          p_accept: boolean;
+        };
+        Returns: undefined;
+      };
+      get_or_create_rpg_invite: {
+        Args: {
+          p_rpg_id: string;
+        };
+        Returns: string;
+      };
+      join_rpg_by_invite: {
+        Args: {
+          p_token: string;
+        };
+        Returns: string;
       };
     };
     Enums: Record<string, never>;
