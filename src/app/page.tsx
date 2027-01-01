@@ -63,7 +63,13 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-type CoreTabId = "start" | "messages" | "rpgs" | "profile";
+type CoreTabId =
+  | "start"
+  | "messages"
+  | "rpgs"
+  | "profile"
+  | "settings"
+  | "guide";
 type TabId = CoreTabId | `rpg:${string}`;
 type BoardFilter = "SFW" | "NSFW" | "PWP";
 type RpgSubtab =
@@ -338,6 +344,8 @@ const tabInfo: Record<CoreTabId, { label: string; icon: LucideIcon }> = {
   messages: { label: "Nachrichten", icon: Mail },
   rpgs: { label: "RPGs", icon: BookOpen },
   profile: { label: "Mein Profil", icon: Users },
+  settings: { label: "Einstellungen", icon: Settings },
+  guide: { label: "FAQ & Guides", icon: FileText },
 };
 
 const menuItems: { label: string; icon: LucideIcon }[] = [
@@ -1387,6 +1395,11 @@ export default function Home() {
   const [adminManagementBusy, setAdminManagementBusy] = useState(false);
   const [adminManagementError, setAdminManagementError] = useState("");
   const [adminManagementMessage, setAdminManagementMessage] = useState("");
+  const [settingsPassword, setSettingsPassword] = useState("");
+  const [settingsPasswordConfirmation, setSettingsPasswordConfirmation] = useState("");
+  const [settingsPasswordBusy, setSettingsPasswordBusy] = useState(false);
+  const [settingsPasswordError, setSettingsPasswordError] = useState("");
+  const [settingsPasswordMessage, setSettingsPasswordMessage] = useState("");
   const [rpgs, setRpgs] = useState<RpgRow[]>([]);
   const [characters, setCharacters] = useState<CharacterRow[]>([]);
   const [frames, setFrames] = useState<FrameRow[]>([]);
@@ -1497,6 +1510,40 @@ export default function Home() {
 
   const userId = session?.user.id;
   const userEmail = session?.user.email ?? "";
+  const changePassword = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!supabase || !userId) {
+      setSettingsPasswordError("Zum Ändern des Passworts ist eine Anmeldung erforderlich.");
+      return;
+    }
+    if (settingsPassword !== settingsPasswordConfirmation) {
+      setSettingsPasswordError("Die Passwörter stimmen nicht überein.");
+      setSettingsPasswordMessage("");
+      return;
+    }
+
+    setSettingsPasswordBusy(true);
+    setSettingsPasswordError("");
+    setSettingsPasswordMessage("");
+    try {
+      const { error } = await supabase.auth.updateUser({
+        password: settingsPassword,
+      });
+      if (error) throw error;
+      setSettingsPassword("");
+      setSettingsPasswordConfirmation("");
+      setSettingsPasswordMessage("Dein Passwort wurde geändert.");
+    } catch (error: unknown) {
+      setSettingsPasswordError(
+        error instanceof Error
+          ? error.message
+          : "Das Passwort konnte nicht geändert werden.",
+      );
+    } finally {
+      setSettingsPasswordBusy(false);
+    }
+  };
+
   const searchAdminProfile = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const username = adminSearch.trim().replace(/^@/, "");
@@ -1678,6 +1725,10 @@ export default function Home() {
       setAdminManagementError("");
       setAdminManagementMessage("");
       if (!nextSession) {
+        setSettingsPassword("");
+        setSettingsPasswordConfirmation("");
+        setSettingsPasswordError("");
+        setSettingsPasswordMessage("");
         setProfile(createDefaultProfile(""));
         setEditorCode(DEFAULT_EDITOR_CODE);
         setEditorSelection({
@@ -3996,6 +4047,7 @@ export default function Home() {
 
   const handleMenuItem = async (label: string) => {
     if (label === "Mein Profil") openTab("profile");
+    if (label === "Einstellungen") openTab("settings");
     if (label === "Vault" || label === "Meine Rollen") {
       openRightSidebar("vault");
     }
@@ -4517,8 +4569,8 @@ export default function Home() {
                     { label: "PNs", icon: Mail, action: openInbox },
                     { label: "Mein Profil", icon: Users, action: () => openTab("profile") },
                     { label: "Vault", icon: Shield, action: () => openRightSidebar("vault") },
-                    { label: "FAQ & Guides", icon: FileText, action: () => openLeftSidebar("board") },
-                    { label: "Einstellungen", icon: Settings, action: () => { setIsProfileEditing(true); openTab("profile"); } },
+                    { label: "FAQ & Guides", icon: FileText, action: () => openTab("guide") },
+                    { label: "Einstellungen", icon: Settings, action: () => openTab("settings") },
                   ].map(({ label, icon: Icon, action }) => (
                     <button key={label} onClick={action} className={`${raised} flex min-h-20 flex-col items-center justify-center gap-2 p-2 text-center hover:bg-[#202b44]`}>
                       <Icon size={20} className="text-[#60a5fa]" />
@@ -6356,73 +6408,6 @@ export default function Home() {
                     <span className="text-[10px] text-[#94a3b8]">Bearbeitungsmodus</span>
                   )}
                 </div>
-                {isAdmin && (
-                  <section className={`${raised} mb-3 p-3`}>
-                    <div className="mb-3 flex items-center gap-2">
-                      <Shield size={16} className="text-[#60a5fa]" />
-                      <h2 className="font-bold">Admin-Verwaltung</h2>
-                    </div>
-                    <p className="mb-3 text-[11px] text-[#94a3b8]">
-                      Suche nach einem exakten Benutzernamen, um Admin-Rechte zu vergeben oder zu entfernen.
-                    </p>
-                    <form onSubmit={searchAdminProfile} className="flex flex-wrap gap-2">
-                      <input
-                        value={adminSearch}
-                        onChange={(event) => setAdminSearch(event.target.value)}
-                        aria-label="Benutzernamen für Admin-Suche"
-                        placeholder="@benutzername"
-                        className={`${inset} min-w-0 flex-1 px-3 py-2 text-[12px] outline-none`}
-                      />
-                      <RetroButton
-                        type="submit"
-                        disabled={adminManagementBusy || !adminSearch.trim()}
-                        className="flex items-center gap-1.5"
-                      >
-                        <Search size={13} />
-                        {adminManagementBusy ? "Sucht ..." : "Suchen"}
-                      </RetroButton>
-                    </form>
-                    {adminManagementError && (
-                      <p role="alert" className="mt-2 text-[11px] text-[#fca5a5]">
-                        {adminManagementError}
-                      </p>
-                    )}
-                    {adminManagementMessage && (
-                      <p role="status" className="mt-2 text-[11px] text-[#86efac]">
-                        {adminManagementMessage}
-                      </p>
-                    )}
-                    {adminProfile && (
-                      <div className={`${inset} mt-3 flex flex-wrap items-center gap-2 p-2`}>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-[12px] font-bold">
-                            {adminProfile.display_name || adminProfile.username}
-                          </p>
-                          <p className="text-[10px] text-[#94a3b8]">
-                            @{adminProfile.username}
-                            {adminProfile.is_admin ? " · Admin" : ""}
-                          </p>
-                        </div>
-                        <RetroButton
-                          type="button"
-                          disabled={adminManagementBusy || adminProfile.id === userId}
-                          onClick={() => void toggleProfileAdmin()}
-                        >
-                          {adminManagementBusy
-                            ? "Speichert ..."
-                            : adminProfile.is_admin
-                              ? "Admin-Rechte entfernen"
-                              : "Zum Admin machen"}
-                        </RetroButton>
-                        {adminProfile.id === userId && (
-                          <p className="w-full text-[10px] text-[#94a3b8]">
-                            Eigene Admin-Rechte können hier nicht entfernt werden.
-                          </p>
-                        )}
-                      </div>
-                    )}
-                  </section>
-                )}
                 <section className={`${raised} mb-3 bg-[#0c0f17]`}>
                   <div
                     className="relative h-36 overflow-hidden border-b-2 border-[#2f3e63] bg-[#1f2b44]"
@@ -6876,6 +6861,193 @@ export default function Home() {
                     <Pencil size={18} />
                   </button>
                 </div>
+              </div>
+            )}
+
+            {activeTab === "settings" && (
+              <div className="mx-auto max-w-[900px] space-y-3 pb-20">
+                <h1 className="text-lg font-bold">Einstellungen</h1>
+                <section className={`${raised} space-y-3 p-3`}>
+                  <h2 className="font-bold">Konto</h2>
+                  <div>
+                    <p className="mb-1 text-[10px] font-bold text-[#94a3b8]">
+                      E-Mail-Adresse
+                    </p>
+                    <div className={`${inset} px-3 py-2 text-[12px]`}>
+                      {userEmail || "Keine E-Mail-Adresse hinterlegt"}
+                    </div>
+                  </div>
+                  <form onSubmit={changePassword} className="max-w-lg space-y-2">
+                    <h3 className="text-[12px] font-bold">Passwort ändern</h3>
+                    <label className="block text-[10px] font-bold">
+                      Neues Passwort
+                      <input
+                        required
+                        type="password"
+                        minLength={8}
+                        autoComplete="new-password"
+                        value={settingsPassword}
+                        onChange={(event) => {
+                          setSettingsPassword(event.target.value);
+                          setSettingsPasswordError("");
+                          setSettingsPasswordMessage("");
+                        }}
+                        className={`${inset} mt-1 h-9 w-full px-3 text-[12px] font-normal outline-none focus:border-[#60a5fa]`}
+                      />
+                    </label>
+                    <label className="block text-[10px] font-bold">
+                      Neues Passwort wiederholen
+                      <input
+                        required
+                        type="password"
+                        minLength={8}
+                        autoComplete="new-password"
+                        value={settingsPasswordConfirmation}
+                        onChange={(event) => {
+                          setSettingsPasswordConfirmation(event.target.value);
+                          setSettingsPasswordError("");
+                          setSettingsPasswordMessage("");
+                        }}
+                        className={`${inset} mt-1 h-9 w-full px-3 text-[12px] font-normal outline-none focus:border-[#60a5fa]`}
+                      />
+                    </label>
+                    <RetroButton
+                      type="submit"
+                      disabled={settingsPasswordBusy}
+                    >
+                      {settingsPasswordBusy ? "Wird geändert ..." : "Passwort ändern"}
+                    </RetroButton>
+                    {settingsPasswordError && (
+                      <p role="alert" className="text-[11px] text-[#fca5a5]">
+                        {settingsPasswordError}
+                      </p>
+                    )}
+                    {settingsPasswordMessage && (
+                      <p role="status" className="text-[11px] text-[#86efac]">
+                        {settingsPasswordMessage}
+                      </p>
+                    )}
+                  </form>
+                  <div className="border-t border-[#2f3e63] pt-3">
+                    <RetroButton
+                      type="button"
+                      onClick={() => void handleMenuItem("Abmelden")}
+                      className="flex items-center gap-1.5"
+                    >
+                      <X size={13} /> Abmelden
+                    </RetroButton>
+                  </div>
+                </section>
+
+                {isAdmin && (
+                  <section className={`${raised} space-y-3 p-3`}>
+                    <div className="flex items-center gap-2">
+                      <Shield size={16} className="text-[#60a5fa]" />
+                      <h2 className="font-bold">Admin-Verwaltung</h2>
+                    </div>
+                    <p className="text-[11px] text-[#94a3b8]">
+                      Suche nach einem exakten Benutzernamen, um Admin-Rechte zu vergeben oder zu entfernen.
+                    </p>
+                    <form onSubmit={searchAdminProfile} className="flex flex-wrap gap-2">
+                      <input
+                        value={adminSearch}
+                        onChange={(event) => setAdminSearch(event.target.value)}
+                        aria-label="Benutzernamen für Admin-Suche"
+                        placeholder="@benutzername"
+                        className={`${inset} min-w-0 flex-1 px-3 py-2 text-[12px] outline-none`}
+                      />
+                      <RetroButton
+                        type="submit"
+                        disabled={adminManagementBusy || !adminSearch.trim()}
+                        className="flex items-center gap-1.5"
+                      >
+                        <Search size={13} />
+                        {adminManagementBusy ? "Sucht ..." : "Suchen"}
+                      </RetroButton>
+                    </form>
+                    {adminManagementError && (
+                      <p role="alert" className="text-[11px] text-[#fca5a5]">
+                        {adminManagementError}
+                      </p>
+                    )}
+                    {adminManagementMessage && (
+                      <p role="status" className="text-[11px] text-[#86efac]">
+                        {adminManagementMessage}
+                      </p>
+                    )}
+                    {adminProfile && (
+                      <div className={`${inset} flex flex-wrap items-center gap-2 p-2`}>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[12px] font-bold">
+                            {adminProfile.display_name || adminProfile.username}
+                          </p>
+                          <p className="text-[10px] text-[#94a3b8]">
+                            @{adminProfile.username}
+                            {adminProfile.is_admin ? " · Admin" : ""}
+                          </p>
+                        </div>
+                        <RetroButton
+                          type="button"
+                          disabled={adminManagementBusy || adminProfile.id === userId}
+                          onClick={() => void toggleProfileAdmin()}
+                        >
+                          {adminManagementBusy
+                            ? "Speichert ..."
+                            : adminProfile.is_admin
+                              ? "Admin-Rechte entfernen"
+                              : "Zum Admin machen"}
+                        </RetroButton>
+                        {adminProfile.id === userId && (
+                          <p className="w-full text-[10px] text-[#94a3b8]">
+                            Eigene Admin-Rechte können hier nicht entfernt werden.
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </section>
+                )}
+              </div>
+            )}
+
+            {activeTab === "guide" && (
+              <div className="mx-auto max-w-[900px] space-y-3 pb-20">
+                <h1 className="text-lg font-bold">FAQ &amp; Guides</h1>
+                <section className={`${raised} space-y-2 p-3`}>
+                  <h2 className="font-bold">Lorelia verwenden</h2>
+                  <p className="leading-5 text-[#cbd5e1]">
+                    Das Dashboard ist dein Einstieg: Über Schnellzugriffe öffnest du RPGs,
+                    Nachrichten, dein Profil, den Vault und diese Anleitungen. In RPGs
+                    kannst du Geschichten anlegen, Beiträge schreiben und mit anderen
+                    Mitgliedern zusammenarbeiten.
+                  </p>
+                </section>
+                <section className={`${raised} space-y-2 p-3`}>
+                  <h2 className="font-bold">Charakter-Vault</h2>
+                  <p className="leading-5 text-[#cbd5e1]">
+                    Öffne den Vault über den Schnellzugriff oder das Atelier rechts.
+                    Dort kannst du deine Charaktere und Steckbriefe sammeln, ordnen und
+                    bearbeiten. In einem RPG kannst du eine Rolle direkt aus dem Vault
+                    importieren.
+                  </p>
+                </section>
+                <section className={`${raised} space-y-2 p-3`}>
+                  <h2 className="font-bold">HTML/CSS-Profil-Editor</h2>
+                  <p className="leading-5 text-[#cbd5e1]">
+                    Öffne „Mein Profil“ und aktiviere den Bearbeitungsmodus über das
+                    Stift-Symbol. Im Bereich „Design“ kannst du HTML/CSS anpassen und
+                    die Vorschau prüfen. Speichere deine Änderungen über das
+                    Häkchen-Symbol. Über die Profil-Tabs wechselst du außerdem zu
+                    deinen Daten und Bildern.
+                  </p>
+                </section>
+                <section className={`${raised} space-y-2 p-3`}>
+                  <h2 className="font-bold">Kontoeinstellungen</h2>
+                  <p className="leading-5 text-[#cbd5e1]">
+                    E-Mail-Adresse, Passwortänderung und Abmelden findest du im Tab
+                    „Einstellungen“. Schreibst du fest? Öffne „Nachrichten“ für
+                    Einzelchats, Gruppen und RPG-Chats.
+                  </p>
+                </section>
               </div>
             )}
 
