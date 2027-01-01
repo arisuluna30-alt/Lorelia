@@ -1787,6 +1787,7 @@ export default function Home() {
   const [actionMessage, setActionMessage] = useState("");
   const [dataLoading, setDataLoading] = useState(false);
   const [profileSaving, setProfileSaving] = useState(false);
+  const [statusSaving, setStatusSaving] = useState(false);
   const [rpgSaving, setRpgSaving] = useState(false);
   const [rpgDeletingIds, setRpgDeletingIds] = useState<string[]>([]);
   const [rpgMovingIds, setRpgMovingIds] = useState<string[]>([]);
@@ -2023,6 +2024,20 @@ export default function Home() {
 
   const userId = session?.user.id;
   const userEmail = session?.user.email ?? "";
+  const visibleOnlineUsers: DirectoryProfile[] = [
+    ...onlineUsers.filter((onlineUser) => onlineUser.id !== userId),
+    ...(userId && profile.status !== "Unsichtbar"
+      ? [
+          {
+            id: userId,
+            username: profile.username,
+            display_name: profile.display_name,
+            avatar_url: profile.avatar_url,
+            status: profile.status,
+          },
+        ]
+      : []),
+  ];
 
   useEffect(() => {
     if (!supabase || !userId) return;
@@ -3255,6 +3270,52 @@ export default function Home() {
       );
     } finally {
       setProfileSaving(false);
+    }
+  };
+
+  const saveProfileStatus = async (status: ProfileRow["status"]) => {
+    if (!supabase || !userId) {
+      setDataError("Zum Speichern ist eine aktive Supabase-Verbindung erforderlich.");
+      return;
+    }
+
+    setStatusSaving(true);
+    setDataError("");
+    setActionMessage("");
+    const username =
+      profile.username.trim() ||
+      `user-${userId.replaceAll("-", "").slice(0, 12)}`;
+    const displayName = profile.display_name.trim() || username;
+
+    try {
+      const { data, error } = await supabase
+        .from("profiles")
+        .update({ status })
+        .eq("id", userId)
+        .select("id")
+        .maybeSingle();
+      if (error) throw error;
+
+      if (!data) {
+        const { error: insertError } = await supabase.from("profiles").insert({
+          id: userId,
+          username,
+          display_name: displayName,
+          status,
+        });
+        if (insertError) throw insertError;
+      }
+
+      setProfile((current) => ({ ...current, status }));
+      setActionMessage("Online-Status wurde in Supabase gespeichert.");
+    } catch (error: unknown) {
+      setDataError(
+        error instanceof Error
+          ? error.message
+          : "Der Online-Status konnte nicht gespeichert werden.",
+      );
+    } finally {
+      setStatusSaving(false);
     }
   };
 
@@ -8732,11 +8793,9 @@ export default function Home() {
                             <select
                               value={profile.status}
                               onChange={(event) =>
-                                setProfile((current) => ({
-                                  ...current,
-                                  status: event.target.value,
-                                }))
+                                void saveProfileStatus(event.target.value)
                               }
+                              disabled={statusSaving || profileSaving}
                               className={`${raised} h-6 px-1`}
                             >
                               <option>Unsichtbar</option>
@@ -8746,7 +8805,20 @@ export default function Home() {
                             </select>
                           </label>
                         ) : (
-                          <span className={`${raised} px-2 py-1`}>{profile.status}</span>
+                          <select
+                            aria-label="Online-Status"
+                            value={profile.status}
+                            onChange={(event) =>
+                              void saveProfileStatus(event.target.value)
+                            }
+                            disabled={statusSaving || profileSaving}
+                            className={`${raised} px-2 py-1`}
+                          >
+                            <option>Unsichtbar</option>
+                            <option>Online</option>
+                            <option>Beschäftigt</option>
+                            <option>Abwesend</option>
+                          </select>
                         )}
                         <span className="text-[#94a3b8]">
                           {profile.pronouns || "Pronomen nicht angegeben"}
@@ -8982,11 +9054,9 @@ export default function Home() {
                         <select
                           value={profile.status}
                           onChange={(event) =>
-                            setProfile((current) => ({
-                              ...current,
-                              status: event.target.value,
-                            }))
+                            void saveProfileStatus(event.target.value)
                           }
+                          disabled={statusSaving || profileSaving}
                           className={`${raised} h-8 px-2 font-normal`}
                         >
                           <option>Unsichtbar</option>
@@ -9101,7 +9171,7 @@ export default function Home() {
                   {isProfileEditing && (
                     <button
                       onClick={() => void saveProfile()}
-                      disabled={profileSaving}
+                      disabled={profileSaving || statusSaving}
                       aria-label="Profil speichern"
                       title={profileSaving ? "Speichert ..." : "Profil speichern"}
                       className="flex size-12 items-center justify-center rounded-full border-2 border-t-[#60a5fa] border-l-[#60a5fa] border-r-[#07090e] border-b-[#07090e] bg-[#2563eb] text-[#eef2ff] shadow-[0_4px_16px_rgba(0,0,0,0.5)] hover:bg-[#1d4ed8] disabled:opacity-50"
@@ -10606,12 +10676,13 @@ export default function Home() {
                   />
                   <SectionTitle
                     icon={Users}
-                    title={`GERADE ONLINE (${onlineUsers.length})`}
+                    title={`GERADE ONLINE (${visibleOnlineUsers.length})`}
                   />
                   <div className="space-y-1">
-                    {onlineUsers.map((onlineUser) => {
+                    {visibleOnlineUsers.map((onlineUser) => {
                       const displayName =
                         onlineUser.display_name || onlineUser.username;
+                      const isCurrentUser = onlineUser.id === userId;
                       const friendship = friendships.find(
                         (savedFriend) =>
                           savedFriend.friend_id === onlineUser.id,
@@ -10623,57 +10694,71 @@ export default function Home() {
                           : onlineUser.status === "Beschäftigt"
                             ? "bg-[#f87171]"
                             : "bg-[#4ade80]";
+                      const userContent = (
+                        <>
+                          <span className="relative shrink-0">
+                            <Avatar
+                              initials={displayName.slice(0, 2).toUpperCase()}
+                              imageUrl={onlineUser.avatar_url}
+                              className="rounded-full"
+                            />
+                            <span
+                              aria-label={onlineUser.status}
+                              className={`absolute bottom-0 right-0 size-2.5 rounded-full border-2 border-[#0c0f17] ${statusColor}`}
+                            />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-bold">
+                              {displayName}
+                              {isCurrentUser && " (Du)"}
+                            </span>
+                            <span className="block truncate text-[10px] text-[#94a3b8]">
+                              @{onlineUser.username} · {onlineUser.status}
+                            </span>
+                          </span>
+                        </>
+                      );
                       return (
                         <div
                           key={onlineUser.id}
                           className={`${raised} flex items-center gap-2 p-1.5`}
                         >
-                          <button
-                            onClick={() => openChat(onlineUser)}
-                            className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                            aria-label={`Privatnachricht an ${displayName} öffnen`}
-                          >
-                            <span className="relative shrink-0">
-                              <Avatar
-                                initials={displayName.slice(0, 2).toUpperCase()}
-                                imageUrl={onlineUser.avatar_url}
-                                className="rounded-full"
-                              />
-                              <span
-                                aria-label={onlineUser.status}
-                                className={`absolute bottom-0 right-0 size-2.5 rounded-full border-2 border-[#0c0f17] ${statusColor}`}
-                              />
-                            </span>
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate font-bold">
-                                {displayName}
-                              </span>
-                              <span className="block truncate text-[10px] text-[#94a3b8]">
-                                @{onlineUser.username} · {onlineUser.status}
-                              </span>
-                            </span>
-                          </button>
-                          <button
-                            onClick={() => toggleFriendship(onlineUser)}
-                            disabled={isBusy}
-                            aria-label={
-                              friendship
-                                ? `${displayName} aus Freundesliste entfernen`
-                                : `${displayName} als Freund hinzufügen`
-                            }
-                            aria-pressed={Boolean(friendship)}
-                            className="flex size-7 items-center justify-center disabled:opacity-50"
-                          >
-                            {friendship ? (
-                              <UserMinus size={14} />
-                            ) : (
-                              <UserPlus size={14} />
-                            )}
-                          </button>
+                          {isCurrentUser ? (
+                            <div className="flex min-w-0 flex-1 items-center gap-2">
+                              {userContent}
+                            </div>
+                          ) : (
+                            <>
+                              <button
+                                onClick={() => openChat(onlineUser)}
+                                className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                                aria-label={`Privatnachricht an ${displayName} öffnen`}
+                              >
+                                {userContent}
+                              </button>
+                              <button
+                                onClick={() => toggleFriendship(onlineUser)}
+                                disabled={isBusy}
+                                aria-label={
+                                  friendship
+                                    ? `${displayName} aus Freundesliste entfernen`
+                                    : `${displayName} als Freund hinzufügen`
+                                }
+                                aria-pressed={Boolean(friendship)}
+                                className="flex size-7 items-center justify-center disabled:opacity-50"
+                              >
+                                {friendship ? (
+                                  <UserMinus size={14} />
+                                ) : (
+                                  <UserPlus size={14} />
+                                )}
+                              </button>
+                            </>
+                          )}
                         </div>
                       );
                     })}
-                    {onlineUsers.length === 0 && (
+                    {visibleOnlineUsers.length === 0 && (
                       <div
                         role={presenceError ? "alert" : undefined}
                         className={`${inset} p-3 text-center text-[#94a3b8]`}
