@@ -1,3 +1,4 @@
+-- Admin-Rollen zuerst mit supabase-admin-roles.sql einrichten.
 -- Dashboard-Neuigkeiten: einmal in der Supabase SQL-Konsole ausführen.
 
 create table if not exists public.dashboard_news (
@@ -20,32 +21,21 @@ create policy dashboard_news_read_authenticated
   using (true);
 
 drop policy if exists dashboard_news_insert_author_or_admin on public.dashboard_news;
-create policy dashboard_news_insert_author_or_admin
+drop policy if exists dashboard_news_insert_admin on public.dashboard_news;
+create policy dashboard_news_insert_admin
   on public.dashboard_news for insert to authenticated
-  with check (
-    author_id = (select auth.uid())
-    or (select auth.jwt() -> 'app_metadata' ->> 'role') = 'admin'
-  );
-
+  with check (public.is_admin());
 drop policy if exists dashboard_news_update_author_or_admin on public.dashboard_news;
-create policy dashboard_news_update_author_or_admin
+drop policy if exists dashboard_news_update_admin on public.dashboard_news;
+create policy dashboard_news_update_admin
   on public.dashboard_news for update to authenticated
-  using (
-    author_id = (select auth.uid())
-    or (select auth.jwt() -> 'app_metadata' ->> 'role') = 'admin'
-  )
-  with check (
-    author_id = (select auth.uid())
-    or (select auth.jwt() -> 'app_metadata' ->> 'role') = 'admin'
-  );
-
+  using (public.is_admin())
+  with check (public.is_admin());
 drop policy if exists dashboard_news_delete_author_or_admin on public.dashboard_news;
-create policy dashboard_news_delete_author_or_admin
+drop policy if exists dashboard_news_delete_admin on public.dashboard_news;
+create policy dashboard_news_delete_admin
   on public.dashboard_news for delete to authenticated
-  using (
-    author_id = (select auth.uid())
-    or (select auth.jwt() -> 'app_metadata' ->> 'role') = 'admin'
-  );
+  using (public.is_admin());
 
 grant select, insert, update, delete on public.dashboard_news to authenticated;
 

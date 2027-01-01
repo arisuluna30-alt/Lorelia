@@ -80,6 +80,10 @@ type MessageTab = "Einzelchats" | "Gruppen" | "RPG-Chats";
 type DashboardNews = Database["public"]["Tables"]["dashboard_news"]["Row"];
 type ProfileEditorTab = "DESIGN" | "DATEN" | "BILDER";
 type ProfileRow = Database["public"]["Tables"]["profiles"]["Row"];
+type AdminProfile = Pick<
+  ProfileRow,
+  "id" | "username" | "display_name" | "is_admin"
+>;
 type RpgRow = Database["public"]["Tables"]["rpgs"]["Row"];
 type CharacterRow = Database["public"]["Tables"]["characters"]["Row"];
 type MessageRow = Database["public"]["Tables"]["messages"]["Row"];
@@ -111,6 +115,80 @@ type CharacterSheetDraft = {
   bio: string;
   html_bio: string;
   image_crops: Json;
+};
+
+const searchAdminProfile = async (event: FormEvent<HTMLFormElement>) => {
+  event.preventDefault();
+  const username = adminSearch.trim().replace(/^@/, "");
+  if (!username) {
+    setAdminProfile(null);
+    setAdminManagementError("Bitte gib einen Benutzernamen ein.");
+    setAdminManagementMessage("");
+    return;
+  }
+  if (!supabase || !userId || !isAdmin) {
+    setAdminManagementError("Für die Admin-Verwaltung ist ein Admin-Konto erforderlich.");
+    return;
+  }
+
+  setAdminManagementBusy(true);
+  setAdminManagementError("");
+  setAdminManagementMessage("");
+  setAdminProfile(null);
+  try {
+    const { data, error } = await supabase
+      .from("profiles")
+      .select("id, username, display_name, is_admin")
+      .eq("username", username)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) {
+      setAdminManagementError(`Kein Konto mit dem Benutzernamen @${username} gefunden.`);
+      return;
+    }
+    setAdminProfile(data);
+  } catch (error: unknown) {
+    setAdminManagementError(
+      error instanceof Error
+        ? error.message
+        : "Das Profil konnte nicht gesucht werden.",
+    );
+  } finally {
+    setAdminManagementBusy(false);
+  }
+};
+
+const toggleProfileAdmin = async () => {
+  if (!supabase || !userId || !isAdmin || !adminProfile) {
+    setAdminManagementError("Für die Admin-Verwaltung ist ein Admin-Konto erforderlich.");
+    return;
+  }
+
+  const nextIsAdmin = !adminProfile.is_admin;
+  setAdminManagementBusy(true);
+  setAdminManagementError("");
+  setAdminManagementMessage("");
+  try {
+    const { error } = await supabase.rpc("set_profile_admin", {
+      p_username: adminProfile.username,
+      p_is_admin: nextIsAdmin,
+    });
+    if (error) throw error;
+    setAdminProfile({ ...adminProfile, is_admin: nextIsAdmin });
+    setAdminManagementMessage(
+      nextIsAdmin
+        ? `@${adminProfile.username} hat jetzt Admin-Rechte.`
+        : `Die Admin-Rechte von @${adminProfile.username} wurden entfernt.`,
+    );
+  } catch (error: unknown) {
+    setAdminManagementError(
+      error instanceof Error
+        ? error.message
+        : "Die Admin-Rechte konnten nicht geändert werden.",
+    );
+  } finally {
+    setAdminManagementBusy(false);
+  }
 };
 type ImageCrop = { x: number; y: number; zoom: number };
 type ImageFormat = "banner" | "square" | "portrait";
@@ -1376,6 +1454,12 @@ export default function Home() {
   const [profile, setProfile] = useState<ProfileForm>(() =>
     createDefaultProfile(""),
   );
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [adminSearch, setAdminSearch] = useState("");
+  const [adminProfile, setAdminProfile] = useState<AdminProfile | null>(null);
+  const [adminManagementBusy, setAdminManagementBusy] = useState(false);
+  const [adminManagementError, setAdminManagementError] = useState("");
+  const [adminManagementMessage, setAdminManagementMessage] = useState("");
   const [rpgs, setRpgs] = useState<RpgRow[]>([]);
   const [characters, setCharacters] = useState<CharacterRow[]>([]);
   const [frames, setFrames] = useState<FrameRow[]>([]);
@@ -1486,7 +1570,6 @@ export default function Home() {
 
   const userId = session?.user.id;
   const userEmail = session?.user.email ?? "";
-  const isDashboardNewsAdmin = session?.user.app_metadata?.role === "admin";
   const activeRpgId =
     activeTab && isRpgTab(activeTab) ? activeTab.slice("rpg:".length) : null;
   const activeRpgSubtab = activeRpgId
@@ -1589,6 +1672,11 @@ export default function Home() {
       setAuthLoading(false);
       setAuthError("");
       setAuthMessage("");
+      setIsAdmin(false);
+      setAdminProfile(null);
+      setAdminSearch("");
+      setAdminManagementError("");
+      setAdminManagementMessage("");
       if (!nextSession) {
         setProfile(createDefaultProfile(""));
         setEditorCode(DEFAULT_EDITOR_CODE);
@@ -1757,6 +1845,7 @@ export default function Home() {
       }
 
       const loadedProfile = profileResult.data;
+      setIsAdmin(loadedProfile?.is_admin ?? false);
       setProfile(
         loadedProfile
           ? {
@@ -3249,7 +3338,7 @@ export default function Home() {
     try {
       const { data, error } = await supabase
         .from("community_groups")
-        .insert({ owner_id: userId, name, color: newGroupColor, is_public: newGroupPublic, is_system: false })
+        .insert({ owner_id: userId, name, color: newGroupColor, is_public: isAdmin && newGroupPublic, is_system: false })
         .select()
         .single();
       if (error) throw error;
@@ -3264,7 +3353,7 @@ export default function Home() {
       setCommunityGroups((current) => [data, ...current]);
       setNewGroupName("");
       setNewGroupColor("#60a5fa");
-      setNewGroupPublic(true);
+      setNewGroupPublic(isAdmin);
       setNewGroupMemberIds([]);
       setShowCreateGroup(false);
       setActiveCommunityGroupId(data.id);
@@ -4485,24 +4574,26 @@ export default function Home() {
                       <button onClick={() => setSelectedNews(dashboardNews[dashboardNewsIndex])} className="mt-3 text-[11px] font-bold text-[#93c5fd] hover:text-white">Weiterlesen</button>
                     </article>
                   )}
-                  <RetroButton
-                    className="mt-3 flex items-center gap-1.5"
-                    onClick={() => {
-                      if (showCreateNews) {
-                        resetDashboardNewsForm();
-                      } else {
-                        setEditingDashboardNewsId(null);
-                        setNewsTitle("");
-                        setNewsDate("");
-                        setNewsText("");
-                        setDashboardNewsError("");
-                        setShowCreateNews(true);
-                      }
-                    }}
-                  >
-                    <Plus size={13} /> Neue Ankündigung
-                  </RetroButton>
-                  {showCreateNews && (
+                  {isAdmin && (
+                    <RetroButton
+                      className="mt-3 flex items-center gap-1.5"
+                      onClick={() => {
+                        if (showCreateNews) {
+                          resetDashboardNewsForm();
+                        } else {
+                          setEditingDashboardNewsId(null);
+                          setNewsTitle("");
+                          setNewsDate("");
+                          setNewsText("");
+                          setDashboardNewsError("");
+                          setShowCreateNews(true);
+                        }
+                      }}
+                    >
+                      <Plus size={13} /> Neue Ankündigung
+                    </RetroButton>
+                  )}
+                  {isAdmin && showCreateNews && (
                     <form onSubmit={saveDashboardNews} className={`${inset} mt-3 space-y-2 p-3`}>
                       <h3 className="text-[12px] font-bold">
                         {editingDashboardNewsId
@@ -4593,7 +4684,7 @@ export default function Home() {
                           {dashboardNewsError}
                         </p>
                       )}
-                      {(selectedNews.author_id === userId || isDashboardNewsAdmin) && (
+                      {isAdmin && (
                         <div className="mt-4 flex flex-wrap gap-2 border-t border-[#2f3e63] pt-3">
                           <RetroButton
                             type="button"
@@ -6141,10 +6232,12 @@ export default function Home() {
                                 Farbe
                                 <input type="color" value={newGroupColor} onChange={(event) => setNewGroupColor(event.target.value)} className="size-9 border-2 border-[#07090e] bg-[#161d2e] p-1" />
                               </label>
-                              <label className="flex items-center gap-2 text-[11px] font-bold">
-                                <input type="checkbox" checked={newGroupPublic} onChange={(event) => setNewGroupPublic(event.target.checked)} />
-                                Öffentliche Gruppe
-                              </label>
+                              {isAdmin && (
+                                <label className="flex items-center gap-2 text-[11px] font-bold">
+                                  <input type="checkbox" checked={newGroupPublic} onChange={(event) => setNewGroupPublic(event.target.checked)} />
+                                  Öffentliche Gruppe
+                                </label>
+                              )}
                             </div>
                             {!newGroupPublic && (
                               <div className="max-h-40 space-y-1 overflow-y-auto">
@@ -6263,6 +6356,73 @@ export default function Home() {
                     <span className="text-[10px] text-[#94a3b8]">Bearbeitungsmodus</span>
                   )}
                 </div>
+                {isAdmin && (
+                  <section className={`${raised} mb-3 p-3`}>
+                    <div className="mb-3 flex items-center gap-2">
+                      <Shield size={16} className="text-[#60a5fa]" />
+                      <h2 className="font-bold">Admin-Verwaltung</h2>
+                    </div>
+                    <p className="mb-3 text-[11px] text-[#94a3b8]">
+                      Suche nach einem exakten Benutzernamen, um Admin-Rechte zu vergeben oder zu entfernen.
+                    </p>
+                    <form onSubmit={searchAdminProfile} className="flex flex-wrap gap-2">
+                      <input
+                        value={adminSearch}
+                        onChange={(event) => setAdminSearch(event.target.value)}
+                        aria-label="Benutzernamen für Admin-Suche"
+                        placeholder="@benutzername"
+                        className={`${inset} min-w-0 flex-1 px-3 py-2 text-[12px] outline-none`}
+                      />
+                      <RetroButton
+                        type="submit"
+                        disabled={adminManagementBusy || !adminSearch.trim()}
+                        className="flex items-center gap-1.5"
+                      >
+                        <Search size={13} />
+                        {adminManagementBusy ? "Sucht ..." : "Suchen"}
+                      </RetroButton>
+                    </form>
+                    {adminManagementError && (
+                      <p role="alert" className="mt-2 text-[11px] text-[#fca5a5]">
+                        {adminManagementError}
+                      </p>
+                    )}
+                    {adminManagementMessage && (
+                      <p role="status" className="mt-2 text-[11px] text-[#86efac]">
+                        {adminManagementMessage}
+                      </p>
+                    )}
+                    {adminProfile && (
+                      <div className={`${inset} mt-3 flex flex-wrap items-center gap-2 p-2`}>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[12px] font-bold">
+                            {adminProfile.display_name || adminProfile.username}
+                          </p>
+                          <p className="text-[10px] text-[#94a3b8]">
+                            @{adminProfile.username}
+                            {adminProfile.is_admin ? " · Admin" : ""}
+                          </p>
+                        </div>
+                        <RetroButton
+                          type="button"
+                          disabled={adminManagementBusy || adminProfile.id === userId}
+                          onClick={() => void toggleProfileAdmin()}
+                        >
+                          {adminManagementBusy
+                            ? "Speichert ..."
+                            : adminProfile.is_admin
+                              ? "Admin-Rechte entfernen"
+                              : "Zum Admin machen"}
+                        </RetroButton>
+                        {adminProfile.id === userId && (
+                          <p className="w-full text-[10px] text-[#94a3b8]">
+                            Eigene Admin-Rechte können hier nicht entfernt werden.
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </section>
+                )}
                 <section className={`${raised} mb-3 bg-[#0c0f17]`}>
                   <div
                     className="relative h-36 overflow-hidden border-b-2 border-[#2f3e63] bg-[#1f2b44]"

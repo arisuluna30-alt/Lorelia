@@ -23,6 +23,7 @@ export type Database = {
           discord_tag: string | null;
           bio: string;
           custom_html_css: string;
+          is_admin: boolean;
           updated_at: string;
         };
         Insert: {
@@ -38,6 +39,7 @@ export type Database = {
           discord_tag?: string | null;
           bio?: string;
           custom_html_css?: string;
+          is_admin?: boolean;
           updated_at?: string;
         };
         Update: {
@@ -53,6 +55,7 @@ export type Database = {
           discord_tag?: string | null;
           bio?: string;
           custom_html_css?: string;
+          is_admin?: boolean;
           updated_at?: string;
         };
         Relationships: [];
@@ -539,7 +542,19 @@ export type Database = {
       };
     };
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    Functions: {
+      is_admin: {
+        Args: Record<PropertyKey, never>;
+        Returns: boolean;
+      };
+      set_profile_admin: {
+        Args: {
+          p_username: string;
+          p_is_admin: boolean;
+        };
+        Returns: undefined;
+      };
+    };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
   };

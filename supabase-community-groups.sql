@@ -1,3 +1,4 @@
+-- Admin-Rollen zuerst mit supabase-admin-roles.sql einrichten.
 -- Community-Gruppen: einmal in der Supabase SQL-Konsole ausführen.
 
 create table if not exists public.community_groups (
@@ -70,13 +71,22 @@ create policy community_groups_read
 drop policy if exists community_groups_insert_self on public.community_groups;
 create policy community_groups_insert_self
   on public.community_groups for insert to authenticated
-  with check (owner_id = (select auth.uid()) and not is_system);
-
+  with check (
+    owner_id = (select auth.uid())
+    and not is_system
+    and (not is_public or public.is_admin())
+  );
 drop policy if exists community_groups_update_owner on public.community_groups;
 create policy community_groups_update_owner
   on public.community_groups for update to authenticated
-  using (owner_id = (select auth.uid()) and not is_system)
-  with check (owner_id = (select auth.uid()) and not is_system);
+  using (
+    (owner_id = (select auth.uid()) and not is_system)
+    or (is_public and public.is_admin())
+  )
+  with check (
+    (owner_id = (select auth.uid()) and not is_system)
+    or (is_public and public.is_admin())
+  );
 
 drop policy if exists community_group_members_read on public.community_group_members;
 create policy community_group_members_read
