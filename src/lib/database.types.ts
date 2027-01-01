@@ -197,6 +197,7 @@ export type Database = {
           id: string;
           rpg_id: string;
           user_id: string;
+          role_id: string | null;
           character_id: string | null;
           frame_id: string | null;
           content: string;
@@ -207,6 +208,7 @@ export type Database = {
           id?: string;
           rpg_id: string;
           user_id: string;
+          role_id?: string | null;
           character_id?: string | null;
           frame_id?: string | null;
           content: string;
@@ -217,6 +219,7 @@ export type Database = {
           id?: string;
           rpg_id?: string;
           user_id?: string;
+          role_id?: string | null;
           character_id?: string | null;
           frame_id?: string | null;
           content?: string;
@@ -280,7 +283,8 @@ export type Database = {
         Row: {
           id: string;
           rpg_id: string;
-          request_id: string;
+          request_id: string | null;
+          role_id: string | null;
           applicant_id: string;
           character_id: string | null;
           character_name: string | null;
@@ -294,7 +298,8 @@ export type Database = {
         Insert: {
           id?: string;
           rpg_id: string;
-          request_id: string;
+          request_id?: string | null;
+          role_id?: string | null;
           applicant_id: string;
           character_id?: string | null;
           character_name?: string | null;
@@ -308,7 +313,8 @@ export type Database = {
         Update: {
           id?: string;
           rpg_id?: string;
-          request_id?: string;
+          request_id?: string | null;
+          role_id?: string | null;
           applicant_id?: string;
           character_id?: string | null;
           character_name?: string | null;

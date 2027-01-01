@@ -16,7 +16,8 @@ create table if not exists public.rpg_requests (
 create table if not exists public.rpg_applications (
   id uuid primary key default gen_random_uuid(),
   rpg_id uuid not null references public.rpgs (id) on delete cascade,
-  request_id uuid not null references public.rpg_requests (id) on delete cascade,
+  request_id uuid references public.rpg_requests (id) on delete cascade,
+  role_id uuid references public.rpg_roles (id) on delete cascade,
   applicant_id uuid not null references auth.users (id) on delete cascade,
   character_id uuid references public.characters (id) on delete set null,
   character_name text,
@@ -29,11 +30,32 @@ create table if not exists public.rpg_applications (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint rpg_applications_request_applicant_unique unique (request_id, applicant_id),
+  constraint rpg_applications_parent_check
+    check ((request_id is not null) <> (role_id is not null)),
   constraint rpg_applications_request_rpg_fkey
     foreign key (request_id, rpg_id)
     references public.rpg_requests (id, rpg_id)
     on delete cascade
 );
+
+alter table public.rpg_applications
+  alter column request_id drop not null;
+alter table public.rpg_applications
+  add column if not exists role_id uuid references public.rpg_roles (id) on delete cascade;
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_catalog.pg_constraint
+    where conname = 'rpg_applications_parent_check'
+      and conrelid = 'public.rpg_applications'::regclass
+  ) then
+    alter table public.rpg_applications
+      add constraint rpg_applications_parent_check
+      check ((request_id is not null) <> (role_id is not null));
+  end if;
+end;
+$$;
 
 create table if not exists public.rpg_invites (
   rpg_id uuid primary key references public.rpgs (id) on delete cascade,
@@ -47,6 +69,16 @@ create index if not exists rpg_requests_rpg_open_created_idx
   where is_open;
 create index if not exists rpg_applications_rpg_status_created_idx
   on public.rpg_applications (rpg_id, status, created_at desc);
+create unique index if not exists rpg_applications_role_applicant_unique_idx
+  on public.rpg_applications (role_id, applicant_id)
+  where role_id is not null;
+
+alter table public.rpg_posts
+  add column if not exists role_id uuid references public.rpg_roles (id) on delete set null;
+
+create index if not exists rpg_posts_role_idx
+  on public.rpg_posts (role_id)
+  where role_id is not null;
 
 create or replace function public.set_rpg_feature_updated_at()
 returns trigger
@@ -88,6 +120,165 @@ as $$
 $$;
 revoke all on function public.is_rpg_member(uuid) from public;
 grant execute on function public.is_rpg_member(uuid) to authenticated;
+
+drop policy if exists rpg_roles_insert_member on public.rpg_roles;
+create policy rpg_roles_insert_member
+  on public.rpg_roles for insert to authenticated
+  with check (
+    exists (
+      select 1
+      from public.rpgs
+      where rpgs.id = rpg_roles.rpg_id
+        and (
+          rpgs.user_id = (select auth.uid())
+          or (
+            rpg_roles.user_id = (select auth.uid())
+            and public.is_rpg_member(rpg_roles.rpg_id)
+          )
+        )
+    )
+    and (
+      character_id is null
+      or exists (
+        select 1
+        from public.characters
+        where characters.id = rpg_roles.character_id
+          and characters.user_id = (select auth.uid())
+      )
+    )
+  );
+
+create or replace function public.can_preserve_rpg_role_character(
+  p_role_id uuid,
+  p_character_id uuid
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.rpg_roles as role
+    join public.rpgs as rpg on rpg.id = role.rpg_id
+    where role.id = p_role_id
+      and role.character_id = p_character_id
+      and rpg.user_id = (select auth.uid())
+  );
+$$;
+revoke all on function public.can_preserve_rpg_role_character(uuid, uuid) from public;
+grant execute on function public.can_preserve_rpg_role_character(uuid, uuid) to authenticated;
+
+drop policy if exists rpg_roles_update_self on public.rpg_roles;
+create policy rpg_roles_update_self
+  on public.rpg_roles for update to authenticated
+  using (
+    user_id = (select auth.uid())
+    or exists (
+      select 1
+      from public.rpgs
+      where rpgs.id = rpg_roles.rpg_id
+        and rpgs.user_id = (select auth.uid())
+    )
+  )
+  with check (
+    (
+      user_id = (select auth.uid())
+      and exists (
+        select 1
+        from public.rpgs
+        where rpgs.id = rpg_roles.rpg_id
+          and (
+            rpgs.user_id = (select auth.uid())
+            or public.is_rpg_member(rpg_roles.rpg_id)
+          )
+      )
+    )
+    or exists (
+      select 1
+      from public.rpgs
+      where rpgs.id = rpg_roles.rpg_id
+        and rpgs.user_id = (select auth.uid())
+    )
+  )
+  and (
+    character_id is null
+    or exists (
+      select 1
+      from public.characters
+      where characters.id = rpg_roles.character_id
+        and characters.user_id = (select auth.uid())
+    )
+    or public.can_preserve_rpg_role_character(rpg_roles.id, rpg_roles.character_id)
+  );
+
+create or replace function public.add_assigned_rpg_role_member()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not new.is_open then
+    insert into public.rpg_members (rpg_id, user_id)
+    values (new.rpg_id, new.user_id)
+    on conflict (rpg_id, user_id) do nothing;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists rpg_roles_add_assigned_member on public.rpg_roles;
+create trigger rpg_roles_add_assigned_member
+  after insert or update of rpg_id, user_id, is_open on public.rpg_roles
+  for each row execute function public.add_assigned_rpg_role_member();
+
+drop policy if exists rpg_posts_insert_owner on public.rpg_posts;
+create policy rpg_posts_insert_owner
+  on public.rpg_posts for insert to authenticated
+  with check (
+    user_id = (select auth.uid())
+    and exists (
+      select 1
+      from public.rpgs
+      where rpgs.id = rpg_posts.rpg_id
+        and (
+          rpgs.user_id = (select auth.uid())
+          or public.is_rpg_member(rpg_posts.rpg_id)
+        )
+        and (frame_id is null or rpgs.allow_frames)
+    )
+    and (
+      character_id is null
+      or exists (
+        select 1
+        from public.characters
+        where characters.id = rpg_posts.character_id
+          and characters.user_id = (select auth.uid())
+      )
+    )
+    and (
+      role_id is null
+      or exists (
+        select 1
+        from public.rpg_roles
+        where rpg_roles.id = rpg_posts.role_id
+          and rpg_roles.rpg_id = rpg_posts.rpg_id
+          and rpg_roles.user_id = (select auth.uid())
+          and not rpg_roles.is_open
+      )
+    )
+    and (
+      frame_id is null
+      or exists (
+        select 1
+        from public.frames
+        where frames.id = rpg_posts.frame_id
+          and frames.user_id = (select auth.uid())
+      )
+    )
+  );
 
 drop policy if exists rpg_members_select_self on public.rpg_members;
 drop policy if exists rpg_members_select_self_or_rpg_owner on public.rpg_members;
@@ -208,13 +399,37 @@ create policy rpg_applications_insert_applicant
     )
     and exists (
       select 1
-      from public.rpg_requests
-      join public.rpgs on rpgs.id = rpg_requests.rpg_id
-      where rpg_requests.id = rpg_applications.request_id
-        and rpg_requests.rpg_id = rpg_applications.rpg_id
-        and rpg_requests.is_open
-        and rpgs.visibility = 'public'
+      from public.rpgs
+      where rpgs.id = rpg_applications.rpg_id
+        and (
+          rpgs.visibility = 'public'
+          or public.is_rpg_member(rpgs.id)
+        )
         and rpgs.user_id <> (select auth.uid())
+        and (
+          (
+            rpg_applications.request_id is not null
+            and rpg_applications.role_id is null
+            and exists (
+              select 1
+              from public.rpg_requests
+              where rpg_requests.id = rpg_applications.request_id
+                and rpg_requests.rpg_id = rpg_applications.rpg_id
+                and rpg_requests.is_open
+            )
+          )
+          or (
+            rpg_applications.request_id is null
+            and rpg_applications.role_id is not null
+            and exists (
+              select 1
+              from public.rpg_roles
+              where rpg_roles.id = rpg_applications.role_id
+                and rpg_roles.rpg_id = rpg_applications.rpg_id
+                and rpg_roles.is_open
+            )
+          )
+        )
     )
   );
 
@@ -262,6 +477,17 @@ begin
     if application_row.character_id is null
       and nullif(pg_catalog.btrim(application_row.proposed_character_name), '') is null then
       raise exception 'Der ausgewählte Charakter ist nicht mehr verfügbar.';
+    end if;
+
+    if application_row.role_id is not null then
+      update public.rpg_roles
+      set is_open = false
+      where id = application_row.role_id
+        and rpg_id = application_row.rpg_id
+        and is_open;
+      if not found then
+        raise exception 'Diese Rolle ist nicht mehr offen.';
+      end if;
     end if;
 
     insert into public.rpg_members (rpg_id, user_id)

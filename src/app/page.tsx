@@ -115,6 +115,9 @@ type RpgMemberRow = Database["public"]["Tables"]["rpg_members"]["Row"];
 type RpgRoleRow = Database["public"]["Tables"]["rpg_roles"]["Row"];
 type RpgRequestRow = Database["public"]["Tables"]["rpg_requests"]["Row"];
 type RpgApplicationRow = Database["public"]["Tables"]["rpg_applications"]["Row"];
+type RpgApplicationTarget =
+  | { kind: "request"; request: RpgRequestRow }
+  | { kind: "role"; role: RpgRoleRow };
 type RpgChapterRow = Database["public"]["Tables"]["rpg_chapters"]["Row"];
 type RpgOocMessageRow = Database["public"]["Tables"]["rpg_ooc_messages"]["Row"];
 type CommunityGroupRow = Database["public"]["Tables"]["community_groups"]["Row"];
@@ -1137,18 +1140,24 @@ function CharacterSheetView({
   playerAvatar,
   rpgTitle,
   canEdit,
+  applicationMode,
+  applicationStatus,
   onBack,
   onEdit,
   onOpenRpg,
+  onApply,
 }: {
   draft: CharacterSheetDraft;
   playerName: string;
   playerAvatar: string | null;
   rpgTitle: string | null;
   canEdit: boolean;
+  applicationMode: "apply" | "preview" | null;
+  applicationStatus: RpgApplicationRow["status"] | null;
   onBack: () => void;
   onEdit: () => void;
   onOpenRpg: () => void;
+  onApply: () => void;
 }) {
   return (
     <article className="mx-auto w-full max-w-[1100px] pb-8">
@@ -1207,6 +1216,32 @@ function CharacterSheetView({
                 Bewerbungen offen
               </span>
             )}
+            {draft.is_open && applicationMode === "preview" && (
+              <RetroButton
+                type="button"
+                disabled
+                className="cursor-not-allowed opacity-70"
+              >
+                Bewerben (Vorschau für Spieler)
+              </RetroButton>
+            )}
+            {draft.is_open && applicationMode === "apply" && (
+              <RetroButton
+                type="button"
+                pressed={!applicationStatus}
+                disabled={Boolean(applicationStatus)}
+                onClick={onApply}
+                className="font-black tracking-wide"
+              >
+                {applicationStatus === "pending"
+                  ? "Bewerbung ausstehend"
+                  : applicationStatus === "accepted"
+                    ? "Angenommen"
+                    : applicationStatus === "rejected"
+                      ? "Abgelehnt"
+                      : "BEWERBEN"}
+              </RetroButton>
+            )}
           </div>
           <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-[#2f3e63] pt-3">
             <Avatar
@@ -1256,6 +1291,9 @@ function CharacterSheetEditor({
   onChange,
   onSubmit,
   onCancel,
+  playerOptions,
+  selectedPlayerId,
+  onPlayerChange,
   saving,
   error,
   codeMode,
@@ -1265,12 +1303,16 @@ function CharacterSheetEditor({
   onChange: (changes: Partial<CharacterSheetDraft>) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onCancel: () => void;
+  playerOptions?: DirectoryProfile[];
+  selectedPlayerId?: string | null;
+  onPlayerChange?: (playerId: string | null) => void;
   saving: boolean;
   error: string;
   codeMode: boolean;
   onCodeModeChange: (codeMode: boolean) => void;
 }) {
   const [codeScrollTop, setCodeScrollTop] = useState(0);
+  const [playerPickerOpen, setPlayerPickerOpen] = useState(false);
   const lineNumbers = Array.from(
     { length: Math.max(1, draft.html_bio.split("\n").length) },
     (_, index) => index + 1,
@@ -1339,6 +1381,108 @@ function CharacterSheetEditor({
               className={`${inset} h-9 px-2 text-[11px] font-normal`}
             />
           </label>
+          {playerOptions && onPlayerChange && (
+            <div className="relative flex flex-col gap-1 text-[10px] font-bold sm:col-span-2 lg:col-span-3">
+              <span>Spieler (optional)</span>
+              <button
+                type="button"
+                aria-haspopup="listbox"
+                aria-expanded={playerPickerOpen}
+                onClick={() => setPlayerPickerOpen((open) => !open)}
+                className={`${inset} flex min-h-10 items-center gap-2 px-2 text-left`}
+              >
+                {(() => {
+                  const selectedPlayer = playerOptions.find(
+                    (player) => player.id === selectedPlayerId,
+                  );
+                  return selectedPlayer ? (
+                    <>
+                      <Avatar
+                        initials={(selectedPlayer.display_name || selectedPlayer.username)
+                          .slice(0, 2)
+                          .toUpperCase()}
+                        imageUrl={selectedPlayer.avatar_url}
+                        size="size-7"
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[11px] font-bold">
+                          {selectedPlayer.display_name || selectedPlayer.username}
+                        </span>
+                        <span className="block truncate text-[9px] font-normal text-[#94a3b8]">
+                          @{selectedPlayer.username}
+                        </span>
+                      </span>
+                    </>
+                  ) : (
+                    <span className="min-w-0 flex-1 text-[10px] font-normal text-[#94a3b8]">
+                      Kein Spieler (Offen / Bewerbungen möglich)
+                    </span>
+                  );
+                })()}
+                <ChevronDown
+                  size={14}
+                  className={`shrink-0 transition-transform ${playerPickerOpen ? "rotate-180" : ""}`}
+                />
+              </button>
+              {playerPickerOpen && (
+                <div
+                  role="listbox"
+                  aria-label="Spieler für die RPG-Rolle auswählen"
+                  className={`${raised} absolute left-0 right-0 top-full z-[70] mt-1 max-h-64 overflow-y-auto p-1 shadow-[2px_2px_8px_rgba(0,0,0,0.45)]`}
+                >
+                  {playerOptions.map((player, index) => {
+                    const name = player.display_name || player.username;
+                    return (
+                      <button
+                        key={player.id}
+                        type="button"
+                        role="option"
+                        aria-selected={selectedPlayerId === player.id}
+                        onClick={() => {
+                          onPlayerChange(player.id);
+                          setPlayerPickerOpen(false);
+                        }}
+                        className="flex w-full items-center gap-2 border border-transparent p-2 text-left hover:border-[#60a5fa] hover:bg-[#202b44]"
+                      >
+                        <Avatar
+                          initials={name.slice(0, 2).toUpperCase()}
+                          imageUrl={player.avatar_url}
+                          size="size-8"
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[10px] font-bold">
+                            {index === 0 ? `${name} · Du` : name}
+                          </span>
+                          <span className="block truncate text-[9px] font-normal text-[#94a3b8]">
+                            @{player.username}
+                          </span>
+                        </span>
+                        {selectedPlayerId === player.id && <Check size={13} />}
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={selectedPlayerId === null}
+                    onClick={() => {
+                      onPlayerChange(null);
+                      setPlayerPickerOpen(false);
+                    }}
+                    className="flex w-full items-center gap-2 border border-transparent p-2 text-left text-[10px] text-[#94a3b8] hover:border-[#60a5fa] hover:bg-[#202b44]"
+                  >
+                    <span className="flex size-8 items-center justify-center border border-[#2f3e63] bg-[#0c0f17]">
+                      <Users size={14} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      Kein Spieler (Offen / Bewerbungen möglich)
+                    </span>
+                    {selectedPlayerId === null && <Check size={13} />}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
           <ImagePickerField
             label="Hauptbild / Portrait"
             value={draft.main_image_url}
@@ -1664,7 +1808,8 @@ export default function Home() {
   const [editingRpgRequestId, setEditingRpgRequestId] = useState<string | null>(null);
   const [rpgRequestTitleDraft, setRpgRequestTitleDraft] = useState("");
   const [rpgRequestDescriptionDraft, setRpgRequestDescriptionDraft] = useState("");
-  const [applicationRequest, setApplicationRequest] = useState<RpgRequestRow | null>(null);
+  const [applicationTarget, setApplicationTarget] =
+    useState<RpgApplicationTarget | null>(null);
   const [applicationCharacterId, setApplicationCharacterId] = useState("");
   const [applicationNewCharacterName, setApplicationNewCharacterName] = useState("");
   const [applicationMessage, setApplicationMessage] = useState("");
@@ -1683,6 +1828,8 @@ export default function Home() {
   const [rpgRoleSaving, setRpgRoleSaving] = useState(false);
   const [characterSheetTarget, setCharacterSheetTarget] =
     useState<CharacterSheetTarget | null>(null);
+  const [characterSheetPlayerId, setCharacterSheetPlayerId] =
+    useState<string | null>(null);
   const [characterSheetDraft, setCharacterSheetDraft] =
     useState<CharacterSheetDraft | null>(null);
   const [characterSheetCodeMode, setCharacterSheetCodeMode] = useState(false);
@@ -1830,7 +1977,7 @@ export default function Home() {
   const [newFrameTemplate, setNewFrameTemplate] = useState(DEFAULT_FRAME_TEMPLATE);
   const [newFramePreviewUrl, setNewFramePreviewUrl] = useState("");
   const [postText, setPostText] = useState("");
-  const [postCharacterId, setPostCharacterId] = useState("");
+  const [postRoleId, setPostRoleId] = useState("");
   const [postFrameId, setPostFrameId] = useState("");
   const [tabs, setTabs] = useState<TabId[]>(["start", "messages", "rpgs", "profile"]);
   const [activeTab, setActiveTab] = useState<TabId | null>("start");
@@ -3066,6 +3213,14 @@ export default function Home() {
     source?: CharacterRow | RpgRoleRow,
   ) => {
     setCharacterSheetTarget(target);
+    setCharacterSheetPlayerId(
+      target.kind === "rpg" &&
+        source &&
+        "rpg_id" in source &&
+        !source.is_open
+        ? source.user_id
+        : null,
+    );
     setCharacterSheetReturnTab(activeTab);
     const draft = characterSheetDraftFromRow(source);
     if (!source && target.kind === "rpg") draft.is_open = true;
@@ -3079,6 +3234,7 @@ export default function Home() {
   const backFromCharacterSheet = () => {
     const target = characterSheetTarget;
     setCharacterSheetTarget(null);
+    setCharacterSheetPlayerId(null);
     setCharacterSheetDraft(null);
     setCharacterSheetEditing(false);
     setCharacterSheetError("");
@@ -3104,6 +3260,13 @@ export default function Home() {
       return;
     }
     setCharacterSheetDraft(characterSheetDraftFromRow(source));
+    setCharacterSheetPlayerId(
+      characterSheetTarget.kind === "rpg" &&
+        "rpg_id" in source &&
+        !source.is_open
+        ? source.user_id
+        : null,
+    );
     setCharacterSheetEditing(false);
     setCharacterSheetError("");
   };
@@ -3168,18 +3331,35 @@ export default function Home() {
         setCharacterSheetDraft(characterSheetDraftFromRow(result.data));
         setActionMessage("Steckbrief wurde im Vault gespeichert.");
       } else {
+        const rpgOwnerId = rpgs.find(
+          (rpg) => rpg.id === characterSheetTarget.rpgId,
+        )?.user_id;
+        const canAssignRpgPlayers = rpgOwnerId === userId;
+        const existingRpgRole = characterSheetTarget.id
+          ? rpgRoles.find((role) => role.id === characterSheetTarget.id)
+          : undefined;
+        const assignedPlayerId = canAssignRpgPlayers
+          ? characterSheetPlayerId
+          : existingRpgRole?.user_id ?? userId;
         const rolePayload = {
           ...payload,
           rpg_id: characterSheetTarget.rpgId,
-          user_id: userId,
+          user_id: assignedPlayerId ?? userId,
+          character_id:
+            canAssignRpgPlayers &&
+            existingRpgRole?.user_id !== assignedPlayerId
+              ? null
+              : existingRpgRole?.character_id ?? null,
+          is_open: canAssignRpgPlayers
+            ? assignedPlayerId === null
+            : payload.is_open,
         };
         const result = characterSheetTarget.id
           ? await supabase
               .from("rpg_roles")
-              .update(payload)
+              .update(rolePayload)
               .eq("id", characterSheetTarget.id)
               .eq("rpg_id", characterSheetTarget.rpgId)
-              .eq("user_id", userId)
               .select()
               .single()
           : await supabase
@@ -3412,7 +3592,8 @@ export default function Home() {
         .insert({
           rpg_id: activeRpgId,
           user_id: userId,
-          character_id: postCharacterId || null,
+          role_id: selectedPostRole?.id ?? null,
+          character_id: null,
           frame_id: selectedFrame?.id ?? null,
           content,
           rendered_html: renderedHtml,
@@ -3568,12 +3749,25 @@ export default function Home() {
     }
   };
 
+  const openRpgApplication = (target: RpgApplicationTarget) => {
+    setApplicationTarget(target);
+    setApplicationCharacterId(characters[0]?.id ?? "");
+    setApplicationUsesNewCharacter(characters.length === 0);
+    setApplicationNewCharacterName("");
+    setApplicationMessage("");
+    setActiveRpgError("");
+  };
+
   const submitRpgApplication = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!supabase || !userId || !applicationRequest) {
+    if (!supabase || !userId || !applicationTarget) {
       setActiveRpgError("Zum Bewerben ist eine aktive Anmeldung erforderlich.");
       return;
     }
+    const targetRpgId =
+      applicationTarget.kind === "request"
+        ? applicationTarget.request.rpg_id
+        : applicationTarget.role.rpg_id;
     const proposedName = applicationNewCharacterName.trim();
     const selectedCharacter = characters.find(
       (character) => character.id === applicationCharacterId,
@@ -3593,8 +3787,13 @@ export default function Home() {
       const { data, error } = await supabase
         .from("rpg_applications")
         .insert({
-          request_id: applicationRequest.id,
-          rpg_id: applicationRequest.rpg_id,
+          request_id:
+            applicationTarget.kind === "request"
+              ? applicationTarget.request.id
+              : null,
+          role_id:
+            applicationTarget.kind === "role" ? applicationTarget.role.id : null,
+          rpg_id: targetRpgId,
           applicant_id: userId,
           character_id: applicationUsesNewCharacter ? null : applicationCharacterId,
           character_name: applicationUsesNewCharacter ? null : selectedCharacter?.name,
@@ -3609,13 +3808,13 @@ export default function Home() {
       if (error) {
         setActiveRpgError(
           error.code === "23505"
-            ? "Du hast dich auf dieses Gesuch bereits beworben."
+            ? "Du hast dich auf dieses Gesuch oder diese Rolle bereits beworben."
             : error.message,
         );
         return;
       }
       setRpgApplications((current) => [data, ...current]);
-      setApplicationRequest(null);
+      setApplicationTarget(null);
       setApplicationMessage("");
       setApplicationNewCharacterName("");
       setActionMessage("Deine Bewerbung wurde an die Spielleitung gesendet.");
@@ -5116,6 +5315,10 @@ export default function Home() {
       status: profile.status,
     }
     : null;
+  const rpgPlayerOptions = [
+    ...(currentUserProfile ? [currentUserProfile] : []),
+    ...directoryProfiles,
+  ];
   const profilesById = new Map(
     directoryProfiles.map((profile) => [profile.id, profile]),
   );
@@ -5247,16 +5450,31 @@ export default function Home() {
     characterSheetTarget?.kind === "rpg" && characterSheetTarget.id
       ? rpgRoles.find((role) => role.id === characterSheetTarget.id)
       : undefined;
+  const selectedSheetRpg =
+    characterSheetTarget?.kind === "rpg"
+      ? rpgs.find((rpg) => rpg.id === characterSheetTarget.rpgId)
+      : undefined;
+  const selectedSheetRpgApplication = selectedSheetRpgRole
+    ? rpgApplications.find(
+        (application) =>
+          application.role_id === selectedSheetRpgRole.id &&
+          application.applicant_id === userId,
+      )
+    : undefined;
+  const characterSheetApplicationMode =
+    selectedSheetRpgRole?.is_open && selectedSheetRpg
+      ? selectedSheetRpg.user_id === userId
+        ? "preview"
+        : "apply"
+      : null;
   const characterSheetReadOnly =
     characterSheetTarget?.kind === "rpg" &&
     Boolean(characterSheetTarget.id) &&
-    selectedSheetRpgRole?.user_id !== userId;
+    selectedSheetRpgRole?.user_id !== userId &&
+    selectedSheetRpg?.user_id !== userId;
   const activeRpgAuthor = activeRpg
     ? profilesById.get(activeRpg.user_id)
     : undefined;
-  const selectedPostCharacter = characters.find(
-    (character) => character.id === postCharacterId,
-  );
   const rpgSubtabs: { label: RpgSubtab; icon: LucideIcon }[] = [
     { label: "Posts", icon: Feather },
     { label: "Info", icon: FileText },
@@ -5270,11 +5488,144 @@ export default function Home() {
     ? rpgPosts.filter((post) => post.rpg_id === activeRpgId)
     : [];
   const activeRpgRoles = rpgRoles.filter((role) => role.rpg_id === activeRpgId);
+  const renderOpenRoleCard = (role: RpgRoleRow) => {
+    const roleApplications = activeRpgApplications.filter(
+      (application) => application.role_id === role.id,
+    );
+    const ownApplication = roleApplications.find(
+      (application) => application.applicant_id === userId,
+    );
+    return (
+      <article key={role.id} className={`${inset} space-y-2 p-2`}>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              openCharacterSheet(
+                { kind: "rpg", id: role.id, rpgId: role.rpg_id },
+                role,
+              )
+            }
+            className="flex min-w-0 flex-1 items-center gap-2 text-left hover:text-[#bfdbfe]"
+          >
+            {role.main_image_url && (
+              <span
+                aria-hidden="true"
+                className="relative h-12 w-12 shrink-0 overflow-hidden border border-[#2f3e63]"
+              >
+                <CroppedImageLayer
+                  value={role.main_image_url}
+                  crop={readImageCrop(role.image_crops, "main")}
+                />
+              </span>
+            )}
+            <Avatar
+              initials={role.name.slice(0, 2).toUpperCase()}
+              imageUrl={role.avatar_url}
+              crop={readImageCrop(role.image_crops, "avatar")}
+              size="size-10"
+            />
+            <span className="min-w-0 flex-1">
+              <strong className="block truncate" style={{ color: role.accent_color }}>
+                {role.name}
+              </strong>
+              <span className="block truncate text-[10px] text-[#94a3b8]">
+                {[role.title, role.age, role.gender].filter(Boolean).join(" · ") ||
+                  role.bio ||
+                  "Freie Rolle"}
+              </span>
+            </span>
+            <Pencil size={13} className="shrink-0 text-[#94a3b8]" />
+          </button>
+          {activeRpgIsOwner ? (
+            <RetroButton type="button" disabled className="cursor-not-allowed opacity-70">
+              Bewerben (Vorschau für Spieler)
+            </RetroButton>
+          ) : ownApplication ? (
+            <span className={`${raised} px-2 py-1 text-[9px] font-bold`}>
+              {ownApplication.status === "pending"
+                ? "Bewerbung ausstehend"
+                : ownApplication.status === "accepted"
+                  ? "Angenommen"
+                  : "Abgelehnt"}
+            </span>
+          ) : (
+            <RetroButton
+              type="button"
+              pressed
+              onClick={() => openRpgApplication({ kind: "role", role })}
+              className="font-black tracking-wide"
+            >
+              BEWERBEN
+            </RetroButton>
+          )}
+        </div>
+        {activeRpgIsOwner && roleApplications.length > 0 && (
+          <div className="space-y-2 border-t border-[#2f3e63] pt-2">
+            {roleApplications.map((application) => {
+              const applicant = profilesById.get(application.applicant_id);
+              const applicantName =
+                applicant?.display_name || applicant?.username || "Lorelia-Mitglied";
+              return (
+                <div
+                  key={application.id}
+                  className={`${raised} flex flex-wrap items-center gap-2 p-2`}
+                >
+                  <Avatar
+                    initials={applicantName.slice(0, 2).toUpperCase()}
+                    imageUrl={applicant?.avatar_url}
+                    size="size-8"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[10px] font-bold">
+                      {applicantName}{" "}
+                      <span className="font-normal text-[#94a3b8]">
+                        @{applicant?.username ?? "unbekannt"}
+                      </span>
+                    </p>
+                    <p className="text-[10px] text-[#bfdbfe]">
+                      Charakter:{" "}
+                      {application.character_name ||
+                        application.proposed_character_name ||
+                        "Vault-Charakter nicht mehr verfügbar"}
+                    </p>
+                    {application.message && (
+                      <p className="mt-1 whitespace-pre-wrap text-[10px] text-[#94a3b8]">
+                        {application.message}
+                      </p>
+                    )}
+                  </div>
+                  {application.status === "pending" ? (
+                    <div className="flex gap-1">
+                      <RetroButton
+                        pressed
+                        onClick={() => void reviewRpgApplication(application, true)}
+                      >
+                        Annehmen
+                      </RetroButton>
+                      <RetroButton
+                        onClick={() => void reviewRpgApplication(application, false)}
+                      >
+                        Ablehnen
+                      </RetroButton>
+                    </div>
+                  ) : (
+                    <span className="text-[9px] text-[#94a3b8]">
+                      {application.status === "accepted" ? "Angenommen" : "Abgelehnt"}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </article>
+    );
+  };
   const activePostRoles = activeRpgRoles.filter(
     (role) =>
       !role.is_open &&
-      role.user_id === userId &&
-      role.character_id !== null,
+      role.user_id === userId,
   );
   const activeRpgChapters = rpgChapters.filter(
     (chapter) => chapter.rpg_id === activeRpgId,
@@ -5398,8 +5749,11 @@ export default function Home() {
       ? rpgs.find((rpg) => rpg.id === characterSheetTarget.rpgId)?.title ?? "RPG"
       : null;
   const selectedPostRole = activePostRoles.find(
-    (role) => role.character_id === postCharacterId,
+    (role) => role.id === postRoleId,
   );
+  const selectedPostCharacter = selectedPostRole?.character_id
+    ? characters.find((character) => character.id === selectedPostRole.character_id)
+    : undefined;
   const frameRoleInfo: FrameRoleInfo = selectedPostRole
     ? {
         name: selectedPostRole.name,
@@ -5426,7 +5780,7 @@ export default function Home() {
           age: "",
           gender: "",
         };
-  const framePreviewRoleInfo = postCharacterId
+  const framePreviewRoleInfo = selectedPostRole
     ? frameRoleInfo
     : FRAME_PREVIEW_ROLE;
   const profileHandle = profile.username ? `@${profile.username}` : "@lorelia";
@@ -5754,7 +6108,16 @@ export default function Home() {
                           key={application.id}
                           onClick={() => {
                             setNotificationsOpen(false);
-                            void joinAndOpenRpg(application.rpg_id);
+                            void joinAndOpenRpg(application.rpg_id).then((opened) => {
+                              if (opened) {
+                                setRpgSubtabsById((current) => ({
+                                  ...current,
+                                  [application.rpg_id]: application.role_id
+                                    ? "Rollen"
+                                    : "Info",
+                                }));
+                              }
+                            });
                           }}
                           className={`${inset} flex w-full items-start gap-2 p-2 text-left hover:border-[#60a5fa]`}
                         >
@@ -6011,14 +6374,9 @@ export default function Home() {
                   ) : (
                     <RetroButton
                       pressed
-                      onClick={() => {
-                        setApplicationRequest(request);
-                        setApplicationCharacterId(characters[0]?.id ?? "");
-                        setApplicationUsesNewCharacter(characters.length === 0);
-                        setApplicationNewCharacterName("");
-                        setApplicationMessage("");
-                        setActiveRpgError("");
-                      }}
+                      onClick={() =>
+                        openRpgApplication({ kind: "request", request })
+                      }
                       className="shrink-0 font-black tracking-wide"
                     >
                       BEWERBEN
@@ -6280,6 +6638,14 @@ export default function Home() {
               characterSheetEditing ? (
                 <CharacterSheetEditor
                   draft={characterSheetDraft}
+                  playerOptions={
+                    characterSheetTarget.kind === "rpg" &&
+                    selectedSheetRpg?.user_id === userId
+                      ? rpgPlayerOptions
+                      : undefined
+                  }
+                  selectedPlayerId={characterSheetPlayerId}
+                  onPlayerChange={setCharacterSheetPlayerId}
                   onChange={(changes) =>
                     setCharacterSheetDraft((current) =>
                       current ? { ...current, ...changes } : current,
@@ -6299,6 +6665,8 @@ export default function Home() {
                   playerAvatar={characterSheetPlayerAvatar}
                   rpgTitle={characterSheetRpgTitle}
                   canEdit={!characterSheetReadOnly}
+                  applicationMode={characterSheetApplicationMode}
+                  applicationStatus={selectedSheetRpgApplication?.status ?? null}
                   onBack={backFromCharacterSheet}
                   onEdit={() => {
                     setCharacterSheetError("");
@@ -6309,6 +6677,14 @@ export default function Home() {
                     if (target.kind === "rpg") {
                       backFromCharacterSheet();
                       void joinAndOpenRpg(target.rpgId);
+                    }
+                  }}
+                  onApply={() => {
+                    if (selectedSheetRpgRole) {
+                      openRpgApplication({
+                        kind: "role",
+                        role: selectedSheetRpgRole,
+                      });
                     }
                   }}
                 />
@@ -6973,6 +7349,8 @@ export default function Home() {
                             (item) => item.id === post.character_id,
                           );
                           const rpgCharacterRole = activeRpgRoles.find(
+                            (role) => role.id === post.role_id,
+                          ) ?? activeRpgRoles.find(
                             (role) => role.character_id === post.character_id,
                           );
                           const authorProfile =
@@ -7052,28 +7430,32 @@ export default function Home() {
                             <div className="flex flex-wrap items-center gap-2">
                               <Avatar
                                 initials={
-                                  selectedPostCharacter?.name
+                                  (
+                                    selectedPostCharacter?.name ||
+                                    selectedPostRole?.name ||
+                                    profileDisplayName
+                                  )
                                     .slice(0, 2)
-                                    .toUpperCase() ||
-                                  profileInitials
+                                    .toUpperCase()
                                 }
                                 imageUrl={
                                   selectedPostCharacter?.avatar_url ||
+                                  selectedPostRole?.avatar_url ||
                                   profile.avatar_url
                                 }
                                 size="size-8"
                               />
                               <select
                                 aria-label="Rolle für den Post auswählen"
-                                value={postCharacterId}
-                                onChange={(event) => setPostCharacterId(event.target.value)}
+                                value={selectedPostRole?.id ?? ""}
+                                onChange={(event) => setPostRoleId(event.target.value)}
                                 className={`${raised} h-8 min-w-36 flex-1 px-2 text-[10px]`}
                               >
                                 <option value="">Als du schreiben</option>
                                 {activePostRoles.map((role) => (
                                 <option
                                   key={role.id}
-                                  value={role.character_id ?? ""}
+                                  value={role.id}
                                 >
                                   {role.name}
                                   </option>
@@ -7223,6 +7605,19 @@ export default function Home() {
                             </button>
                           </div>
                         )}
+                        <section className={`${raised} mx-auto mt-3 max-w-[1100px] space-y-2 p-3`}>
+                          <h2 className="font-bold">Offene Rollen</h2>
+                          <div className="grid gap-2 sm:grid-cols-2">
+                            {activeRpgRoles
+                              .filter((role) => role.is_open)
+                              .map(renderOpenRoleCard)}
+                            {activeRpgRoles.every((role) => !role.is_open) && (
+                              <p className="text-[10px] text-[#94a3b8]">
+                                Aktuell gibt es keine freien Rollen.
+                              </p>
+                            )}
+                          </div>
+                        </section>
                       </section>
                     )}
 
@@ -7300,7 +7695,10 @@ export default function Home() {
                               <section key={group} className={`${raised} p-3`}>
                                 <h2 className="mb-2 font-bold">{group} ({roles.length})</h2>
                                 <div className="grid gap-2 sm:grid-cols-2">
-                                  {roles.map((role) => (
+                                  {roles.map((role) =>
+                                    open ? (
+                                      renderOpenRoleCard(role)
+                                    ) : (
                                     <button
                                       key={role.id}
                                       type="button"
@@ -7350,7 +7748,8 @@ export default function Home() {
                                       </div>
                                       <Pencil size={13} className="ml-auto shrink-0" />
                                     </button>
-                                  ))}
+                                    ),
+                                  )}
                                   {roles.length === 0 && (
                                     <p className="text-[10px] text-[#64748b]">
                                       Noch keine Einträge.
@@ -10718,13 +11117,13 @@ export default function Home() {
           </div>
         </div>
       </div>
-      {applicationRequest &&
+      {applicationTarget &&
         typeof document !== "undefined" &&
         createPortal(
           <div
             className="fixed inset-0 z-[100] grid place-items-center bg-[#07090e]/90 p-3"
             onMouseDown={(event) => {
-              if (event.target === event.currentTarget) setApplicationRequest(null);
+              if (event.target === event.currentTarget) setApplicationTarget(null);
             }}
           >
             <section
@@ -10737,17 +11136,26 @@ export default function Home() {
                 <Users size={16} className="text-[#60a5fa]" />
                 <div className="min-w-0 flex-1">
                   <h2 id="rpg-application-title" className="truncate font-bold">
-                    Bewerbung · {applicationRequest.title}
+                    Bewerbung ·{" "}
+                    {applicationTarget.kind === "request"
+                      ? applicationTarget.request.title
+                      : applicationTarget.role.name}
                   </h2>
                   <p className="truncate text-[10px] text-[#94a3b8]">
-                    {activeRpg?.title || "RPG"}
+                    {rpgs.find(
+                      (rpg) =>
+                        rpg.id ===
+                        (applicationTarget.kind === "request"
+                          ? applicationTarget.request.rpg_id
+                          : applicationTarget.role.rpg_id),
+                    )?.title || "RPG"}
                   </p>
                 </div>
                 <IconButton
                   icon={X}
                   type="button"
                   label="Bewerbung schließen"
-                  onClick={() => setApplicationRequest(null)}
+                  onClick={() => setApplicationTarget(null)}
                 />
               </header>
               <form
@@ -10827,7 +11235,7 @@ export default function Home() {
                 <footer className="flex justify-end gap-2 border-t border-[#2f3e63] pt-3">
                   <RetroButton
                     type="button"
-                    onClick={() => setApplicationRequest(null)}
+                    onClick={() => setApplicationTarget(null)}
                   >
                     Abbrechen
                   </RetroButton>
