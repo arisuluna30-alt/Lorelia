@@ -39,11 +39,14 @@ declare
   target_is_admin boolean;
   admin_count bigint;
 begin
-  lock table public.profiles in share row exclusive mode;
-
   if actor_id is null or not public.is_admin() then
     raise exception using errcode = '42501', message = 'Admin-Rechte erforderlich.';
   end if;
+  lock table public.profiles in share row exclusive mode;
+  if not public.is_admin() then
+    raise exception using errcode = '42501', message = 'Admin-Rechte erforderlich.';
+  end if;
+
   if target_username = '' or p_is_admin is null then
     raise exception using errcode = '22023', message = 'Benutzername und Admin-Status sind erforderlich.';
   end if;

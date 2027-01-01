@@ -117,79 +117,6 @@ type CharacterSheetDraft = {
   image_crops: Json;
 };
 
-const searchAdminProfile = async (event: FormEvent<HTMLFormElement>) => {
-  event.preventDefault();
-  const username = adminSearch.trim().replace(/^@/, "");
-  if (!username) {
-    setAdminProfile(null);
-    setAdminManagementError("Bitte gib einen Benutzernamen ein.");
-    setAdminManagementMessage("");
-    return;
-  }
-  if (!supabase || !userId || !isAdmin) {
-    setAdminManagementError("Für die Admin-Verwaltung ist ein Admin-Konto erforderlich.");
-    return;
-  }
-
-  setAdminManagementBusy(true);
-  setAdminManagementError("");
-  setAdminManagementMessage("");
-  setAdminProfile(null);
-  try {
-    const { data, error } = await supabase
-      .from("profiles")
-      .select("id, username, display_name, is_admin")
-      .eq("username", username)
-      .maybeSingle();
-    if (error) throw error;
-    if (!data) {
-      setAdminManagementError(`Kein Konto mit dem Benutzernamen @${username} gefunden.`);
-      return;
-    }
-    setAdminProfile(data);
-  } catch (error: unknown) {
-    setAdminManagementError(
-      error instanceof Error
-        ? error.message
-        : "Das Profil konnte nicht gesucht werden.",
-    );
-  } finally {
-    setAdminManagementBusy(false);
-  }
-};
-
-const toggleProfileAdmin = async () => {
-  if (!supabase || !userId || !isAdmin || !adminProfile) {
-    setAdminManagementError("Für die Admin-Verwaltung ist ein Admin-Konto erforderlich.");
-    return;
-  }
-
-  const nextIsAdmin = !adminProfile.is_admin;
-  setAdminManagementBusy(true);
-  setAdminManagementError("");
-  setAdminManagementMessage("");
-  try {
-    const { error } = await supabase.rpc("set_profile_admin", {
-      p_username: adminProfile.username,
-      p_is_admin: nextIsAdmin,
-    });
-    if (error) throw error;
-    setAdminProfile({ ...adminProfile, is_admin: nextIsAdmin });
-    setAdminManagementMessage(
-      nextIsAdmin
-        ? `@${adminProfile.username} hat jetzt Admin-Rechte.`
-        : `Die Admin-Rechte von @${adminProfile.username} wurden entfernt.`,
-    );
-  } catch (error: unknown) {
-    setAdminManagementError(
-      error instanceof Error
-        ? error.message
-        : "Die Admin-Rechte konnten nicht geändert werden.",
-    );
-  } finally {
-    setAdminManagementBusy(false);
-  }
-};
 type ImageCrop = { x: number; y: number; zoom: number };
 type ImageFormat = "banner" | "square" | "portrait";
 const DEFAULT_IMAGE_CROP: ImageCrop = { x: 50, y: 50, zoom: 100 };
@@ -1570,6 +1497,79 @@ export default function Home() {
 
   const userId = session?.user.id;
   const userEmail = session?.user.email ?? "";
+  const searchAdminProfile = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const username = adminSearch.trim().replace(/^@/, "");
+    if (!username) {
+      setAdminProfile(null);
+      setAdminManagementError("Bitte gib einen Benutzernamen ein.");
+      setAdminManagementMessage("");
+      return;
+    }
+    if (!supabase || !userId || !isAdmin) {
+      setAdminManagementError("Für die Admin-Verwaltung ist ein Admin-Konto erforderlich.");
+      return;
+    }
+
+    setAdminManagementBusy(true);
+    setAdminManagementError("");
+    setAdminManagementMessage("");
+    setAdminProfile(null);
+    try {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("id, username, display_name, is_admin")
+        .eq("username", username)
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) {
+        setAdminManagementError(`Kein Konto mit dem Benutzernamen @${username} gefunden.`);
+        return;
+      }
+      setAdminProfile(data);
+    } catch (error: unknown) {
+      setAdminManagementError(
+        error instanceof Error
+          ? error.message
+          : "Das Profil konnte nicht gesucht werden.",
+      );
+    } finally {
+      setAdminManagementBusy(false);
+    }
+  };
+
+  const toggleProfileAdmin = async () => {
+    if (!supabase || !userId || !isAdmin || !adminProfile) {
+      setAdminManagementError("Für die Admin-Verwaltung ist ein Admin-Konto erforderlich.");
+      return;
+    }
+
+    const nextIsAdmin = !adminProfile.is_admin;
+    setAdminManagementBusy(true);
+    setAdminManagementError("");
+    setAdminManagementMessage("");
+    try {
+      const { error } = await supabase.rpc("set_profile_admin", {
+        p_username: adminProfile.username,
+        p_is_admin: nextIsAdmin,
+      });
+      if (error) throw error;
+      setAdminProfile({ ...adminProfile, is_admin: nextIsAdmin });
+      setAdminManagementMessage(
+        nextIsAdmin
+          ? `@${adminProfile.username} hat jetzt Admin-Rechte.`
+          : `Die Admin-Rechte von @${adminProfile.username} wurden entfernt.`,
+      );
+    } catch (error: unknown) {
+      setAdminManagementError(
+        error instanceof Error
+          ? error.message
+          : "Die Admin-Rechte konnten nicht geändert werden.",
+      );
+    } finally {
+      setAdminManagementBusy(false);
+    }
+  };
   const activeRpgId =
     activeTab && isRpgTab(activeTab) ? activeTab.slice("rpg:".length) : null;
   const activeRpgSubtab = activeRpgId
