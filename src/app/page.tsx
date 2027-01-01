@@ -77,12 +77,7 @@ type RpgSubtab =
 type LeftPanelTab = "friends" | "board";
 type RightPanelTab = "vault" | "frames" | "palette";
 type MessageTab = "Einzelchats" | "Gruppen" | "RPG-Chats";
-type DashboardNews = {
-  id: string;
-  title: string;
-  date: string;
-  text: string;
-};
+type DashboardNews = Database["public"]["Tables"]["dashboard_news"]["Row"];
 type ProfileEditorTab = "DESIGN" | "DATEN" | "BILDER";
 type ProfileRow = Database["public"]["Tables"]["profiles"]["Row"];
 type RpgRow = Database["public"]["Tables"]["rpgs"]["Row"];
@@ -98,18 +93,6 @@ type RpgOocMessageRow = Database["public"]["Tables"]["rpg_ooc_messages"]["Row"];
 type CommunityGroupRow = Database["public"]["Tables"]["community_groups"]["Row"];
 type CommunityGroupMessageRow = Database["public"]["Tables"]["community_group_messages"]["Row"];
 type BulletinPostRow = Database["public"]["Tables"]["bulletin_posts"]["Row"];
-const INITIAL_DASHBOARD_NEWS: DashboardNews[] = [
-  {
-    id: "welcome",
-    title: "Willkommen bei Lorelia",
-    date: "31. Dezember 2026",
-    text: "Willkommen in Lorelia. Entdecke deine RPGs, tausche dich in Community-Gruppen aus und halte deine Geschichten in deinem Vault bereit.",
-  },
-  { id: "update-2", title: "Community-Räume sind da", date: "31. Dezember 2026", text: "Besuche neue öffentliche Gruppenchats und starte eigene öffentliche oder private Gruppen." },
-  { id: "update-3", title: "Neue Geschichten erwarten dich", date: "30. Dezember 2026", text: "Der Startbereich bringt RPGs, Nachrichten und dein Profil schneller in Reichweite." },
-  { id: "update-4", title: "Das Vault wächst", date: "29. Dezember 2026", text: "Organisiere Rollen, Charaktere und Frames zentral in deinem persönlichen Vault." },
-  { id: "update-5", title: "Schreibe deine Regeln", date: "28. Dezember 2026", text: "Nutze die Administration, um deine RPG-Welt und ihre Kapitel zu gestalten." },
-];
 
 type DirectoryProfile = Pick<
   ProfileRow,
@@ -1450,11 +1433,15 @@ export default function Home() {
   const [frameEditorId, setFrameEditorId] = useState<string | null>(null);
   const [openFrameMenuId, setOpenFrameMenuId] = useState<string | null>(null);
   const [frameActionBusyIds, setFrameActionBusyIds] = useState<string[]>([]);
-  const [dashboardNews, setDashboardNews] = useState<DashboardNews[]>(INITIAL_DASHBOARD_NEWS);
+  const [dashboardNews, setDashboardNews] = useState<DashboardNews[]>([]);
   const [dashboardNewsIndex, setDashboardNewsIndex] = useState(0);
+  const [dashboardNewsLoading, setDashboardNewsLoading] = useState(false);
+  const [dashboardNewsSaving, setDashboardNewsSaving] = useState(false);
+  const [dashboardNewsError, setDashboardNewsError] = useState("");
+  const [editingDashboardNewsId, setEditingDashboardNewsId] = useState<string | null>(null);
   const [showCreateNews, setShowCreateNews] = useState(false);
   const [newsTitle, setNewsTitle] = useState("");
-  const [newsDate, setNewsDate] = useState("31. Dezember 2026");
+  const [newsDate, setNewsDate] = useState("");
   const [newsText, setNewsText] = useState("");
   const [selectedNews, setSelectedNews] = useState<DashboardNews | null>(null);
   const [newFrameName, setNewFrameName] = useState("");
@@ -1499,6 +1486,7 @@ export default function Home() {
 
   const userId = session?.user.id;
   const userEmail = session?.user.email ?? "";
+  const isDashboardNewsAdmin = session?.user.app_metadata?.role === "admin";
   const activeRpgId =
     activeTab && isRpgTab(activeTab) ? activeTab.slice("rpg:".length) : null;
   const activeRpgSubtab = activeRpgId
@@ -1617,6 +1605,11 @@ export default function Home() {
         setBulletinPosts([]);
         setBulletinError("");
         setSelectedBulletinPost(null);
+        setDashboardNews([]);
+        setDashboardNewsError("");
+        setSelectedNews(null);
+        setShowCreateNews(false);
+        setEditingDashboardNewsId(null);
         setShowBulletinForm(false);
         setTabs(["start", "messages", "rpgs", "profile"]);
         setActiveTab("start");
@@ -1639,6 +1632,53 @@ export default function Home() {
       subscription.unsubscribe();
     };
   }, []);
+
+  useEffect(() => {
+    if (!supabase || !userId) {
+      setDashboardNews([]);
+      setDashboardNewsIndex(0);
+      setDashboardNewsLoading(false);
+      setDashboardNewsError("");
+      return;
+    }
+
+    const client = supabase;
+    let active = true;
+    const loadDashboardNews = async () => {
+      setDashboardNewsLoading(true);
+      setDashboardNewsError("");
+      try {
+        const loaded: DashboardNews[] = [];
+        for (let offset = 0; ; offset += 500) {
+          const { data, error } = await client
+            .from("dashboard_news")
+            .select("*")
+            .order("created_at", { ascending: false })
+            .range(offset, offset + 499);
+          if (error) throw error;
+          loaded.push(...data);
+          if (data.length < 500) break;
+        }
+        if (!active) return;
+        setDashboardNews(loaded);
+        setDashboardNewsIndex(0);
+      } catch (error: unknown) {
+        if (!active) return;
+        setDashboardNewsError(
+          error instanceof Error
+            ? error.message
+            : "Ankündigungen konnten nicht geladen werden.",
+        );
+      } finally {
+        if (active) setDashboardNewsLoading(false);
+      }
+    };
+
+    void loadDashboardNews();
+    return () => {
+      active = false;
+    };
+  }, [userId]);
 
   useEffect(() => {
     if (!supabase || !userId) return;

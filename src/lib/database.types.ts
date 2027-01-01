@@ -510,6 +510,33 @@ export type Database = {
         };
         Relationships: [];
       };
+      dashboard_news: {
+        Row: {
+          id: string;
+          author_id: string | null;
+          title: string;
+          date: string;
+          text: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          author_id?: string | null;
+          title: string;
+          date: string;
+          text: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          author_id?: string | null;
+          title?: string;
+          date?: string;
+          text?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;

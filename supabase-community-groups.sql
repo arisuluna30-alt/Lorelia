@@ -40,17 +40,31 @@ alter table public.community_groups enable row level security;
 alter table public.community_group_members enable row level security;
 alter table public.community_group_messages enable row level security;
 
+-- SECURITY DEFINER avoids recursive RLS when group visibility checks membership.
+create or replace function public.is_community_group_member(p_group_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.community_group_members as member
+    where member.group_id = p_group_id
+      and member.user_id = (select auth.uid())
+  );
+$$;
+revoke all on function public.is_community_group_member(uuid) from public;
+grant execute on function public.is_community_group_member(uuid) to authenticated;
+
 drop policy if exists community_groups_read on public.community_groups;
 create policy community_groups_read
   on public.community_groups for select to authenticated
   using (
     is_public
     or owner_id = (select auth.uid())
-    or exists (
-      select 1 from public.community_group_members
-      where community_group_members.group_id = community_groups.id
-        and community_group_members.user_id = (select auth.uid())
-    )
+    or public.is_community_group_member(community_groups.id)
   );
 
 drop policy if exists community_groups_insert_self on public.community_groups;
