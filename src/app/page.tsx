@@ -1607,6 +1607,7 @@ export default function Home() {
         setSelectedBulletinPost(null);
         setDashboardNews([]);
         setDashboardNewsError("");
+        setDashboardNewsLoading(false);
         setSelectedNews(null);
         setShowCreateNews(false);
         setEditingDashboardNewsId(null);
@@ -1634,13 +1635,7 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    if (!supabase || !userId) {
-      setDashboardNews([]);
-      setDashboardNewsIndex(0);
-      setDashboardNewsLoading(false);
-      setDashboardNewsError("");
-      return;
-    }
+    if (!supabase || !userId) return;
 
     const client = supabase;
     let active = true;
@@ -3310,23 +3305,122 @@ export default function Home() {
     }
   };
 
-  const createDashboardNews = (event: FormEvent<HTMLFormElement>) => {
+  const resetDashboardNewsForm = () => {
+    setEditingDashboardNewsId(null);
+    setNewsTitle("");
+    setNewsDate("");
+    setNewsText("");
+    setDashboardNewsError("");
+    setShowCreateNews(false);
+  };
+
+  const startEditingDashboardNews = (news: DashboardNews) => {
+    setEditingDashboardNewsId(news.id);
+    setNewsTitle(news.title);
+    setNewsDate(news.date);
+    setNewsText(news.text);
+    setDashboardNewsError("");
+    setSelectedNews(null);
+    setShowCreateNews(true);
+  };
+
+  const saveDashboardNews = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const title = newsTitle.trim();
     const text = newsText.trim();
     if (!title || !text) return;
+    if (!supabase || !userId) {
+      setDashboardNewsError("Zum Veröffentlichen ist eine Anmeldung erforderlich.");
+      return;
+    }
 
-    const post: DashboardNews = {
-      id: `news-${Date.now()}`,
+    setDashboardNewsSaving(true);
+    setDashboardNewsError("");
+    const payload = {
       title,
-      date: newsDate.trim() || new Date().toLocaleDateString("de-DE", { day: "numeric", month: "long", year: "numeric" }),
+      date:
+        newsDate.trim() ||
+        new Date().toLocaleDateString("de-DE", {
+          day: "numeric",
+          month: "long",
+          year: "numeric",
+        }),
       text,
     };
-    setDashboardNews((current) => [post, ...current].slice(0, 5));
-    setDashboardNewsIndex(0);
-    setNewsTitle("");
-    setNewsText("");
-    setShowCreateNews(false);
+    try {
+      const result = editingDashboardNewsId
+        ? await supabase
+            .from("dashboard_news")
+            .update(payload)
+            .eq("id", editingDashboardNewsId)
+            .select("*")
+            .single()
+        : await supabase
+            .from("dashboard_news")
+            .insert({ ...payload, author_id: userId })
+            .select("*")
+            .single();
+      if (result.error) throw result.error;
+
+      const savedNews = result.data;
+      setDashboardNews((current) =>
+        [savedNews, ...current.filter((news) => news.id !== savedNews.id)].sort(
+          (left, right) =>
+            new Date(right.created_at).getTime() -
+            new Date(left.created_at).getTime(),
+        ),
+      );
+      setDashboardNewsIndex(0);
+      if (editingDashboardNewsId) {
+        setSelectedNews(savedNews);
+      } else {
+        setSelectedNews(null);
+      }
+      resetDashboardNewsForm();
+    } catch (error: unknown) {
+      setDashboardNewsError(
+        error instanceof Error
+          ? error.message
+          : "Ankündigung konnte nicht gespeichert werden.",
+      );
+    } finally {
+      setDashboardNewsSaving(false);
+    }
+  };
+
+  const deleteDashboardNews = async (news: DashboardNews) => {
+    if (!supabase || !userId) {
+      setDashboardNewsError("Zum Löschen ist eine Anmeldung erforderlich.");
+      return;
+    }
+    if (!window.confirm(`„${news.title}“ wirklich löschen?`)) return;
+
+    setDashboardNewsSaving(true);
+    setDashboardNewsError("");
+    try {
+      const { error } = await supabase
+        .from("dashboard_news")
+        .delete()
+        .eq("id", news.id)
+        .select("id")
+        .single();
+      if (error) throw error;
+      setDashboardNews((current) =>
+        current.filter((entry) => entry.id !== news.id),
+      );
+      setDashboardNewsIndex((current) =>
+        Math.min(current, Math.max(0, dashboardNews.length - 2)),
+      );
+      setSelectedNews(null);
+    } catch (error: unknown) {
+      setDashboardNewsError(
+        error instanceof Error
+          ? error.message
+          : "Ankündigung konnte nicht gelöscht werden.",
+      );
+    } finally {
+      setDashboardNewsSaving(false);
+    }
   };
 
   const openChat = (profile: DirectoryProfile) => {
@@ -4353,15 +4447,36 @@ export default function Home() {
                         label="Vorherige Neuigkeit"
                         onClick={() => setDashboardNewsIndex((current) => (current - 1 + dashboardNews.length) % dashboardNews.length)}
                         className="rotate-180"
+                        disabled={dashboardNews.length < 2}
                       />
-                      <span className="min-w-12 text-center text-[11px] text-[#94a3b8]">{dashboardNewsIndex + 1}/{Math.max(dashboardNews.length, 5)}</span>
+                      <span className="min-w-12 text-center text-[11px] text-[#94a3b8]">
+                        {dashboardNews.length === 0
+                          ? "0/0"
+                          : `${dashboardNewsIndex + 1}/${dashboardNews.length}`}
+                      </span>
                       <IconButton
                         icon={ChevronRight}
                         label="Nächste Neuigkeit"
                         onClick={() => setDashboardNewsIndex((current) => (current + 1) % dashboardNews.length)}
+                        disabled={dashboardNews.length < 2}
                       />
                     </div>
                   </div>
+                  {dashboardNewsLoading && (
+                    <p className="py-3 text-[11px] text-[#94a3b8]">
+                      Neuigkeiten werden geladen ...
+                    </p>
+                  )}
+                  {dashboardNewsError && (
+                    <p role="alert" className="mb-3 text-[11px] text-[#fca5a5]">
+                      {dashboardNewsError}
+                    </p>
+                  )}
+                  {!dashboardNewsLoading && dashboardNews.length === 0 && (
+                    <p className="py-3 text-[11px] text-[#94a3b8]">
+                      Noch keine Neuigkeiten vorhanden.
+                    </p>
+                  )}
                   {dashboardNews[dashboardNewsIndex] && (
                     <article className={`${inset} p-4`}>
                       <time className="text-[10px] font-bold text-[#60a5fa]">{dashboardNews[dashboardNewsIndex].date}</time>
@@ -4370,15 +4485,56 @@ export default function Home() {
                       <button onClick={() => setSelectedNews(dashboardNews[dashboardNewsIndex])} className="mt-3 text-[11px] font-bold text-[#93c5fd] hover:text-white">Weiterlesen</button>
                     </article>
                   )}
-                  <RetroButton className="mt-3 flex items-center gap-1.5" onClick={() => setShowCreateNews((show) => !show)}>
+                  <RetroButton
+                    className="mt-3 flex items-center gap-1.5"
+                    onClick={() => {
+                      if (showCreateNews) {
+                        resetDashboardNewsForm();
+                      } else {
+                        setEditingDashboardNewsId(null);
+                        setNewsTitle("");
+                        setNewsDate("");
+                        setNewsText("");
+                        setDashboardNewsError("");
+                        setShowCreateNews(true);
+                      }
+                    }}
+                  >
                     <Plus size={13} /> Neue Ankündigung
                   </RetroButton>
                   {showCreateNews && (
-                    <form onSubmit={createDashboardNews} className={`${inset} mt-3 space-y-2 p-3`}>
+                    <form onSubmit={saveDashboardNews} className={`${inset} mt-3 space-y-2 p-3`}>
+                      <h3 className="text-[12px] font-bold">
+                        {editingDashboardNewsId
+                          ? "Ankündigung bearbeiten"
+                          : "Neue Ankündigung"}
+                      </h3>
                       <input value={newsTitle} onChange={(event) => setNewsTitle(event.target.value)} maxLength={120} placeholder="Titel" className={`${inset} w-full px-3 py-2 text-[12px] outline-none`} />
                       <input value={newsDate} onChange={(event) => setNewsDate(event.target.value)} maxLength={80} placeholder="Datum" className={`${inset} w-full px-3 py-2 text-[12px] outline-none`} />
                       <textarea value={newsText} onChange={(event) => setNewsText(event.target.value)} maxLength={5000} rows={5} placeholder="Text der Ankündigung" className={`${inset} w-full resize-y px-3 py-2 text-[12px] outline-none`} />
-                      <RetroButton type="submit" disabled={!newsTitle.trim() || !newsText.trim()} className="flex items-center gap-1.5"><Send size={13} /> Veröffentlichen</RetroButton>
+                      <div className="flex flex-wrap gap-2">
+                        <RetroButton
+                          type="submit"
+                          disabled={dashboardNewsSaving || !newsTitle.trim() || !newsText.trim()}
+                          className="flex items-center gap-1.5"
+                        >
+                          <Send size={13} />
+                          {dashboardNewsSaving
+                            ? "Speichert ..."
+                            : editingDashboardNewsId
+                              ? "Änderungen speichern"
+                              : "Veröffentlichen"}
+                        </RetroButton>
+                        {editingDashboardNewsId && (
+                          <RetroButton
+                            type="button"
+                            disabled={dashboardNewsSaving}
+                            onClick={resetDashboardNewsForm}
+                          >
+                            Abbrechen
+                          </RetroButton>
+                        )}
+                      </div>
                     </form>
                   )}
                 </section>
@@ -4432,6 +4588,31 @@ export default function Home() {
                         <IconButton icon={X} label="Neuigkeit schließen" onClick={() => setSelectedNews(null)} />
                       </div>
                       <p className="whitespace-pre-wrap text-[12px] leading-6 text-[#cbd5e1]">{selectedNews.text}</p>
+                      {dashboardNewsError && (
+                        <p role="alert" className="mt-3 text-[11px] text-[#fca5a5]">
+                          {dashboardNewsError}
+                        </p>
+                      )}
+                      {(selectedNews.author_id === userId || isDashboardNewsAdmin) && (
+                        <div className="mt-4 flex flex-wrap gap-2 border-t border-[#2f3e63] pt-3">
+                          <RetroButton
+                            type="button"
+                            disabled={dashboardNewsSaving}
+                            onClick={() => startEditingDashboardNews(selectedNews)}
+                            className="flex items-center gap-1.5"
+                          >
+                            <Pencil size={13} /> Bearbeiten
+                          </RetroButton>
+                          <RetroButton
+                            type="button"
+                            disabled={dashboardNewsSaving}
+                            onClick={() => void deleteDashboardNews(selectedNews)}
+                            className="flex items-center gap-1.5"
+                          >
+                            <Trash2 size={13} /> Löschen
+                          </RetroButton>
+                        </div>
+                      )}
                     </article>
                   </div>
                 )}

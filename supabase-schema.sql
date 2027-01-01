@@ -223,6 +223,25 @@ create table if not exists public.bulletin_posts (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.dashboard_news (
+  id uuid primary key default gen_random_uuid(),
+  author_id uuid references auth.users (id) on delete set null,
+  title text not null check (char_length(title) between 1 and 120),
+  date text not null check (char_length(date) between 1 and 80),
+  text text not null check (char_length(text) between 1 and 5000),
+  created_at timestamptz not null default now()
+);
+
+insert into public.dashboard_news (id, author_id, title, date, text)
+values (
+  '00000000-0000-4000-8000-000000000001',
+  null,
+  'Willkommen bei Lorelia',
+  '31. Dezember 2026',
+  'Willkommen in Lorelia. Entdecke deine RPGs, tausche dich in Community-Gruppen aus und halte deine Geschichten in deinem Vault bereit.'
+)
+on conflict (id) do nothing;
+
 alter table public.bulletin_posts
   add column if not exists preview_url text,
   add column if not exists rpg_id uuid references public.rpgs (id) on delete set null,
@@ -261,6 +280,8 @@ create index if not exists bulletin_posts_created_idx
   on public.bulletin_posts (created_at desc);
 create index if not exists bulletin_posts_rpg_idx
   on public.bulletin_posts (rpg_id);
+create index if not exists dashboard_news_created_idx
+  on public.dashboard_news (created_at desc);
 
 alter table public.profiles enable row level security;
 alter table public.rpgs enable row level security;
@@ -277,6 +298,7 @@ alter table public.community_group_members enable row level security;
 alter table public.community_group_messages enable row level security;
 alter table public.friendships enable row level security;
 alter table public.bulletin_posts enable row level security;
+alter table public.dashboard_news enable row level security;
 
 drop policy if exists profiles_read_authenticated on public.profiles;
 create policy profiles_read_authenticated
@@ -742,6 +764,36 @@ create policy bulletin_posts_delete_self
   on public.bulletin_posts for delete to authenticated
   using (user_id = (select auth.uid()));
 
+drop policy if exists dashboard_news_read_authenticated on public.dashboard_news;
+create policy dashboard_news_read_authenticated
+  on public.dashboard_news for select to authenticated
+  using (true);
+drop policy if exists dashboard_news_insert_author_or_admin on public.dashboard_news;
+create policy dashboard_news_insert_author_or_admin
+  on public.dashboard_news for insert to authenticated
+  with check (
+    author_id = (select auth.uid())
+    or (select auth.jwt() -> 'app_metadata' ->> 'role') = 'admin'
+  );
+drop policy if exists dashboard_news_update_author_or_admin on public.dashboard_news;
+create policy dashboard_news_update_author_or_admin
+  on public.dashboard_news for update to authenticated
+  using (
+    author_id = (select auth.uid())
+    or (select auth.jwt() -> 'app_metadata' ->> 'role') = 'admin'
+  )
+  with check (
+    author_id = (select auth.uid())
+    or (select auth.jwt() -> 'app_metadata' ->> 'role') = 'admin'
+  );
+drop policy if exists dashboard_news_delete_author_or_admin on public.dashboard_news;
+create policy dashboard_news_delete_author_or_admin
+  on public.dashboard_news for delete to authenticated
+  using (
+    author_id = (select auth.uid())
+    or (select auth.jwt() -> 'app_metadata' ->> 'role') = 'admin'
+  );
+
 grant select, insert, update, delete on public.profiles to authenticated;
 grant select, insert, update, delete on public.rpgs to authenticated;
 grant select, insert, delete on public.rpg_members to authenticated;
@@ -759,6 +811,7 @@ grant select, insert on public.community_group_members to authenticated;
 grant select, insert on public.community_group_messages to authenticated;
 grant select on public.bulletin_posts to anon, authenticated;
 grant insert, update, delete on public.bulletin_posts to authenticated;
+grant select, insert, update, delete on public.dashboard_news to authenticated;
 
 create or replace function public.set_updated_at()
 returns trigger
