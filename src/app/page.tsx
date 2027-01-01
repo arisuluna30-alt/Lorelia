@@ -1702,8 +1702,13 @@ export default function Home() {
   const [storiesError, setStoriesError] = useState("");
   const [storiesRefresh, setStoriesRefresh] = useState(0);
   const [storySearch, setStorySearch] = useState("");
+  const [storyFandomSearch, setStoryFandomSearch] = useState("");
   const [storyTagFilter, setStoryTagFilter] = useState("Alle");
   const [storyCategoryFilter, setStoryCategoryFilter] = useState("Alle");
+  const [selectedStoryFandom, setSelectedStoryFandom] = useState<string | null>(
+    null,
+  );
+  const [showAllCategoryStories, setShowAllCategoryStories] = useState(false);
   const [selectedStoryId, setSelectedStoryId] = useState<string | null>(null);
   const [selectedStoryChapterId, setSelectedStoryChapterId] = useState<
     string | null
@@ -4912,6 +4917,28 @@ export default function Home() {
       accessibleStories.filter((story) => story.genre === category).length,
     ] as const),
   ]);
+  const categoryStories = accessibleStories.filter(
+    (story) => story.genre === storyCategoryFilter,
+  );
+  const storyFandomFolders = Array.from(
+    categoryStories.reduce((folders, story) => {
+      const fandom = story.fandom.trim() || "Eigenes Universum";
+      folders.set(fandom, (folders.get(fandom) ?? 0) + 1);
+      return folders;
+    }, new Map<string, number>()),
+    ([name, count]) => ({ name, count }),
+  ).sort((a, b) => a.name.localeCompare(b.name, "de"));
+  const visibleStoryFandomFolders = storyFandomFolders.filter((folder) =>
+    folder.name.toLocaleLowerCase("de").includes(storyFandomSearch.trim().toLocaleLowerCase("de")),
+  );
+  const isDirectStoryCategory =
+    storyCategoryFilter === "Original-Geschichten" ||
+    storyCategoryFilter === "Gedichte & Kurzgeschichten";
+  const isStoryFandomDirectory =
+    storyCategoryFilter !== "Alle" &&
+    !isDirectStoryCategory &&
+    selectedStoryFandom === null &&
+    !showAllCategoryStories;
   const visibleStories = accessibleStories.filter((story) => {
     const author = profilesById.get(story.author_id);
     const searchable = [
@@ -4930,6 +4957,8 @@ export default function Home() {
       searchable.includes(storySearch.trim().toLowerCase()) &&
       (storyCategoryFilter === "Alle" ||
         story.genre === storyCategoryFilter) &&
+      (selectedStoryFandom === null ||
+        (story.fandom.trim() || "Eigenes Universum") === selectedStoryFandom) &&
       (storyTagFilter === "Alle" ||
         story.tags.some(
           (tag) => tag.toLowerCase() === storyTagFilter.toLowerCase(),
@@ -8336,74 +8365,241 @@ export default function Home() {
                         <Plus size={13} /> Neue Geschichte
                       </RetroButton>
                     </header>
-                    <section className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_220px]">
-                      <label className={`${inset} flex h-10 items-center gap-2 px-3`}>
-                        <Search
-                          size={14}
-                          aria-hidden="true"
-                          className="shrink-0 text-[#94a3b8]"
-                        />
-                        <input
-                          type="search"
-                          aria-label="Geschichten durchsuchen"
-                          placeholder="Titel, Autor, Fandom oder Genre suchen"
-                          value={storySearch}
-                          onChange={(event) =>
-                            setStorySearch(event.target.value)
-                          }
-                          className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-[#64748b]"
-                        />
-                      </label>
-                      <label className="flex flex-col gap-1 text-[9px] font-bold uppercase tracking-wide text-[#94a3b8]">
-                        Tag filtern
-                        <select
-                          value={storyTagFilter}
-                          onChange={(event) =>
-                            setStoryTagFilter(event.target.value)
-                          }
-                          className={`${inset} h-10 px-2 text-xs font-normal normal-case tracking-normal`}
-                        >
-                          <option value="Alle">Alle Tags</option>
-                          {storyTagOptions.map((tag) => (
-                            <option key={tag} value={tag}>
-                              {tag}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </section>
+                    <nav
+                      aria-label="Brotkrumennavigation"
+                      className="flex flex-wrap items-center gap-1 text-[11px]"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStoryCategoryFilter("Alle");
+                          setSelectedStoryFandom(null);
+                          setShowAllCategoryStories(false);
+                          setStoryFandomSearch("");
+                          setStorySearch("");
+                          setStoryTagFilter("Alle");
+                        }}
+                        className={`font-semibold ${
+                          storyCategoryFilter === "Alle"
+                            ? "text-[#dbeafe]"
+                            : "text-[#94a3b8] hover:text-[#dbeafe]"
+                        }`}
+                      >
+                        Geschichten
+                      </button>
+                      {storyCategoryFilter !== "Alle" && (
+                        <>
+                          <ChevronRight
+                            size={12}
+                            aria-hidden="true"
+                            className="text-[#64748b]"
+                          />
+                          {selectedStoryFandom !== null ||
+                          showAllCategoryStories ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedStoryFandom(null);
+                                setShowAllCategoryStories(false);
+                                setStoryFandomSearch("");
+                                setStorySearch("");
+                                setStoryTagFilter("Alle");
+                              }}
+                              className="text-[#94a3b8] hover:text-[#dbeafe]"
+                            >
+                              {storyCategoryFilter}
+                            </button>
+                          ) : (
+                            <span className="font-semibold text-[#dbeafe]">
+                              {storyCategoryFilter}
+                            </span>
+                          )}
+                        </>
+                      )}
+                      {selectedStoryFandom !== null && (
+                        <>
+                          <ChevronRight
+                            size={12}
+                            aria-hidden="true"
+                            className="text-[#64748b]"
+                          />
+                          <span className="font-semibold text-[#dbeafe]">
+                            {selectedStoryFandom}
+                          </span>
+                        </>
+                      )}
+                    </nav>
+                    {!isStoryFandomDirectory && (
+                      <section className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_220px]">
+                        <label className={`${inset} flex h-10 items-center gap-2 px-3`}>
+                          <Search
+                            size={14}
+                            aria-hidden="true"
+                            className="shrink-0 text-[#94a3b8]"
+                          />
+                          <input
+                            type="search"
+                            aria-label="Geschichten durchsuchen"
+                            placeholder="Titel, Autor, Fandom oder Genre suchen"
+                            value={storySearch}
+                            onChange={(event) =>
+                              setStorySearch(event.target.value)
+                            }
+                            className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-[#64748b]"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 text-[9px] font-bold uppercase tracking-wide text-[#94a3b8]">
+                          Tag filtern
+                          <select
+                            value={storyTagFilter}
+                            onChange={(event) =>
+                              setStoryTagFilter(event.target.value)
+                            }
+                            className={`${inset} h-10 px-2 text-xs font-normal normal-case tracking-normal`}
+                          >
+                            <option value="Alle">Alle Tags</option>
+                            {storyTagOptions.map((tag) => (
+                              <option key={tag} value={tag}>
+                                {tag}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </section>
+                    )}
                     {storiesLoading && (
                       <p className="py-3 text-center text-[11px] text-[#94a3b8]">
                         Geschichten werden geladen ...
                       </p>
                     )}
-                    <nav
-                      aria-label="Geschichten nach Kategorie filtern"
-                      className="flex flex-wrap gap-1.5"
-                    >
-                      {["Alle", ...storyCategories].map((category) => {
-                        const isSelected = storyCategoryFilter === category;
-                        return (
+                    {storyCategoryFilter === "Alle" && (
+                      <section className="space-y-2">
+                        <h2 className="text-xs font-bold text-[#cbd5e1]">
+                          Kategorien
+                        </h2>
+                        <nav
+                          aria-label="Geschichten-Kategorien"
+                          className="grid gap-2 sm:grid-cols-2"
+                        >
+                          {storyCategories.map((category) => (
+                            <button
+                              key={category}
+                              type="button"
+                              onClick={() => {
+                                setStoryCategoryFilter(category);
+                                setSelectedStoryFandom(null);
+                                setShowAllCategoryStories(false);
+                                setStoryFandomSearch("");
+                                setStorySearch("");
+                                setStoryTagFilter("Alle");
+                              }}
+                              className={`${raised} flex min-h-12 items-center gap-3 px-3 py-2 text-left text-xs font-semibold text-[#cbd5e1] transition-colors hover:border-t-[#60a5fa] hover:border-l-[#60a5fa] hover:bg-[#1b2942]`}
+                            >
+                              <Folder
+                                size={16}
+                                aria-hidden="true"
+                                className="shrink-0 text-[#60a5fa]"
+                              />
+                              <span className="min-w-0 flex-1">{category}</span>
+                              <span className="rounded-md bg-[#0c0f17] px-2 py-1 text-[10px] text-[#94a3b8]">
+                                {storyCategoryCounts.get(category) ?? 0}
+                              </span>
+                              <ChevronRight
+                                size={14}
+                                aria-hidden="true"
+                                className="text-[#64748b]"
+                              />
+                            </button>
+                          ))}
+                        </nav>
+                      </section>
+                    )}
+                    {isStoryFandomDirectory && (
+                      <section className="space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h2 className="text-xs font-bold text-[#cbd5e1]">
+                            Fandoms in {storyCategoryFilter}
+                          </h2>
                           <button
-                            key={category}
                             type="button"
-                            aria-pressed={isSelected}
-                            onClick={() => setStoryCategoryFilter(category)}
-                            className={`flex items-center gap-1.5 border px-2 py-1.5 text-[10px] font-bold transition-colors ${
-                              isSelected
-                                ? "border-[#60a5fa] bg-[#1e3a5f] text-[#dbeafe]"
-                                : "border-[#2f3e63] bg-[#161d2e] text-[#94a3b8] hover:border-[#60a5fa] hover:text-[#dbeafe]"
-                            }`}
+                            onClick={() => {
+                              setShowAllCategoryStories(true);
+                              setStorySearch("");
+                              setStoryTagFilter("Alle");
+                            }}
+                            className="border border-[#2f3e63] bg-[#161d2e] px-2.5 py-1.5 text-[10px] font-semibold text-[#bfdbfe] transition-colors hover:border-[#60a5fa] hover:bg-[#1e3a5f]"
                           >
-                            {category}
-                            <span className="rounded-full bg-[#0c0f17]/60 px-1.5 py-0.5 text-[9px]">
-                              {storyCategoryCounts.get(category) ?? 0}
-                            </span>
+                            Alle Geschichten dieser Kategorie zeigen
                           </button>
-                        );
-                      })}
-                    </nav>
-                    <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                        </div>
+                        <label className={`${inset} flex h-9 max-w-sm items-center gap-2 px-3`}>
+                          <Search
+                            size={13}
+                            aria-hidden="true"
+                            className="shrink-0 text-[#94a3b8]"
+                          />
+                          <input
+                            type="search"
+                            aria-label="Fandoms filtern"
+                            placeholder="Fandom suchen ..."
+                            value={storyFandomSearch}
+                            onChange={(event) =>
+                              setStoryFandomSearch(event.target.value)
+                            }
+                            className="min-w-0 flex-1 bg-transparent text-[11px] outline-none placeholder:text-[#64748b]"
+                          />
+                        </label>
+                        <div className="space-y-1">
+                          {visibleStoryFandomFolders.map((folder) => (
+                            <button
+                              key={folder.name}
+                              type="button"
+                              onClick={() => {
+                                setSelectedStoryFandom(folder.name);
+                                setStorySearch("");
+                                setStoryTagFilter("Alle");
+                              }}
+                              className={`${raised} flex w-full items-center gap-3 px-3 py-2.5 text-left text-xs text-[#cbd5e1] transition-colors hover:border-t-[#60a5fa] hover:border-l-[#60a5fa] hover:bg-[#1b2942]`}
+                            >
+                              <Folder
+                                size={16}
+                                aria-hidden="true"
+                                className="shrink-0 text-[#60a5fa]"
+                              />
+                              <span className="min-w-0 flex-1 font-semibold">
+                                {folder.name}
+                              </span>
+                              <span className="rounded-md bg-[#0c0f17] px-2 py-1 text-[10px] text-[#94a3b8]">
+                                {folder.count}
+                              </span>
+                              <ChevronRight
+                                size={14}
+                                aria-hidden="true"
+                                className="text-[#64748b]"
+                              />
+                            </button>
+                          ))}
+                          {visibleStoryFandomFolders.length === 0 && (
+                            <p className={`${inset} p-4 text-center text-[11px] text-[#94a3b8]`}>
+                              {storyFandomFolders.length === 0
+                                ? "In dieser Kategorie gibt es noch keine Geschichten."
+                                : "Keine passenden Fandoms gefunden."}
+                            </p>
+                          )}
+                        </div>
+                      </section>
+                    )}
+                    {!isStoryFandomDirectory && (
+                      <section className="space-y-2">
+                        <h2 className="text-xs font-bold text-[#cbd5e1]">
+                          {storyCategoryFilter === "Alle"
+                            ? "Alle Geschichten"
+                            : selectedStoryFandom ??
+                              (showAllCategoryStories
+                                ? `Alle Geschichten · ${storyCategoryFilter}`
+                                : storyCategoryFilter)}
+                        </h2>
+                        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                       {visibleStories.map((story) => {
                         const author = profilesById.get(story.author_id);
                         const chapterCount = storyChapters.filter(
@@ -8481,25 +8677,27 @@ export default function Home() {
                           </button>
                         );
                       })}
-                    </section>
-                    {!storiesLoading && visibleStories.length === 0 && (
-                      <div className={`${inset} p-8 text-center`}>
-                        <Feather
-                          size={24}
-                          className="mx-auto mb-2 text-[#60a5fa]"
-                        />
-                        <p className="text-sm font-bold">
-                          {storySearch ||
-                          storyTagFilter !== "Alle" ||
-                          storyCategoryFilter !== "Alle"
-                            ? "Keine passenden Geschichten gefunden."
-                            : "Noch keine Geschichten in der Bibliothek."}
-                        </p>
-                        <p className="mt-1 text-[11px] text-[#94a3b8]">
-                          Erstelle eine Geschichte und teile deine erste eigene
-                          Erzählung.
-                        </p>
-                      </div>
+                        </div>
+                        {!storiesLoading && visibleStories.length === 0 && (
+                          <div className={`${inset} p-8 text-center`}>
+                            <Feather
+                              size={24}
+                              className="mx-auto mb-2 text-[#60a5fa]"
+                            />
+                            <p className="text-sm font-bold">
+                              {storySearch ||
+                              storyTagFilter !== "Alle" ||
+                              storyCategoryFilter !== "Alle"
+                                ? "Keine passenden Geschichten gefunden."
+                                : "Noch keine Geschichten in der Bibliothek."}
+                            </p>
+                            <p className="mt-1 text-[11px] text-[#94a3b8]">
+                              Erstelle eine Geschichte und teile deine erste eigene
+                              Erzählung.
+                            </p>
+                          </div>
+                        )}
+                      </section>
                     )}
                   </>
                 )}
