@@ -49,6 +49,7 @@ import {
   Pencil,
   Pin,
   Plus,
+  RefreshCw,
   Search,
   Send,
   Settings,
@@ -67,6 +68,7 @@ type CoreTabId =
   | "start"
   | "messages"
   | "rpgs"
+  | "stories"
   | "profile"
   | "settings"
   | "guide";
@@ -91,6 +93,10 @@ type AdminProfile = Pick<
   "id" | "username" | "display_name" | "is_admin"
 >;
 type RpgRow = Database["public"]["Tables"]["rpgs"]["Row"];
+type StoryRow = Database["public"]["Tables"]["stories"]["Row"];
+type StoryChapterRow = Database["public"]["Tables"]["story_chapters"]["Row"];
+type StoryKudosRow = Database["public"]["Tables"]["story_kudos"]["Row"];
+type StoryCommentRow = Database["public"]["Tables"]["story_comments"]["Row"];
 type CharacterRow = Database["public"]["Tables"]["characters"]["Row"];
 type MessageRow = Database["public"]["Tables"]["messages"]["Row"];
 type FriendshipRow = Database["public"]["Tables"]["friendships"]["Row"];
@@ -272,6 +278,113 @@ const escapeHtml = (value: string) =>
     return entities[character] ?? character;
   });
 
+const markdownInline = (value: string) =>
+  value
+    .replace(
+      /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,
+      '<a href="$2" rel="noopener noreferrer">$1</a>',
+    )
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/\*(.+?)\*/g, "<em>$1</em>");
+
+const renderStoryMarkdown = (content: string) => {
+  const lines = escapeHtml(content).replace(/\r/g, "").split("\n");
+  const blocks: string[] = [];
+  let index = 0;
+
+  while (index < lines.length) {
+    const line = lines[index];
+    if (!line?.trim()) {
+      index += 1;
+      continue;
+    }
+    const heading = line.match(/^(#{1,3})\s+(.+)$/);
+    if (heading) {
+      const level = heading[1]?.length ?? 2;
+      blocks.push(`<h${level}>${markdownInline(heading[2] ?? "")}</h${level}>`);
+      index += 1;
+      continue;
+    }
+    if (line.startsWith("```")) {
+      index += 1;
+      const code: string[] = [];
+      while (index < lines.length && !lines[index]?.startsWith("```")) {
+        code.push(lines[index] ?? "");
+        index += 1;
+      }
+      if (index < lines.length) index += 1;
+      blocks.push(`<pre><code>${code.join("\n")}</code></pre>`);
+      continue;
+    }
+    if (/^>\s?/.test(line)) {
+      const quote: string[] = [];
+      while (index < lines.length && /^>\s?/.test(lines[index] ?? "")) {
+        quote.push((lines[index] ?? "").replace(/^>\s?/, ""));
+        index += 1;
+      }
+      blocks.push(`<blockquote>${quote.map(markdownInline).join("<br>")}</blockquote>`);
+      continue;
+    }
+    const listMatch = line.match(/^(\s*)([-*]|\d+\.)\s+(.+)$/);
+    if (listMatch) {
+      const ordered = /^\d/.test(listMatch[2] ?? "");
+      const items: string[] = [];
+      while (index < lines.length) {
+        const item = lines[index]?.match(/^(\s*)([-*]|\d+\.)\s+(.+)$/);
+        if (!item || /^\d/.test(item[2] ?? "") !== ordered) break;
+        items.push(`<li>${markdownInline(item[3] ?? "")}</li>`);
+        index += 1;
+      }
+      const tag = ordered ? "ol" : "ul";
+      blocks.push(`<${tag}>${items.join("")}</${tag}>`);
+      continue;
+    }
+    const paragraph: string[] = [];
+    while (
+      index < lines.length &&
+      lines[index]?.trim() &&
+      !/^(#{1,3})\s+/.test(lines[index] ?? "") &&
+      !/^>\s?/.test(lines[index] ?? "") &&
+      !/^(\s*)([-*]|\d+\.)\s+/.test(lines[index] ?? "")
+    ) {
+      paragraph.push(markdownInline(lines[index] ?? ""));
+      index += 1;
+    }
+    blocks.push(`<p>${paragraph.join("<br>")}</p>`);
+  }
+
+  return blocks.join("\n");
+};
+
+const renderStoryDocument = (chapter: StoryChapterRow) => {
+  const content =
+    chapter.content_format === "html"
+      ? chapter.content
+      : renderStoryMarkdown(chapter.content);
+  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>
+    body{margin:0;padding:24px;background:#0c0f17;color:#e2e8f0;font:16px/1.8 Arial,sans-serif}
+    h1,h2,h3{color:#93c5fd;line-height:1.3}a{color:#93c5fd}img{max-width:100%;height:auto}
+    blockquote{margin:1rem 0;padding:.25rem 1rem;border-left:3px solid #60a5fa;color:#cbd5e1}
+    pre,code{background:#161d2e;color:#bfdbfe}pre{overflow:auto;padding:1rem}
+    code{padding:.1rem .3rem}ul,ol{padding-left:1.5rem}
+  </style></head><body><main>${content}</main></body></html>`;
+};
+
+const normalizeStoryCoverUrl = (value: string) => {
+  if (!value.trim()) return null;
+  let url: URL;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    throw new Error("Bitte gib eine gültige Cover-URL ein.");
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw new Error("Cover-URLs müssen mit http:// oder https:// beginnen.");
+  }
+  return url.href;
+};
+
 const renderPostWithFrame = (
   template: string,
   content: string,
@@ -343,6 +456,7 @@ const tabInfo: Record<CoreTabId, { label: string; icon: LucideIcon }> = {
   start: { label: "Start", icon: Moon },
   messages: { label: "Nachrichten", icon: Mail },
   rpgs: { label: "RPGs", icon: BookOpen },
+  stories: { label: "Geschichten", icon: Feather },
   profile: { label: "Mein Profil", icon: Users },
   settings: { label: "Einstellungen", icon: Settings },
   guide: { label: "FAQ & Guides", icon: FileText },
@@ -1572,6 +1686,42 @@ export default function Home() {
   const [settingsPasswordError, setSettingsPasswordError] = useState("");
   const [settingsPasswordMessage, setSettingsPasswordMessage] = useState("");
   const [rpgs, setRpgs] = useState<RpgRow[]>([]);
+  const [stories, setStories] = useState<StoryRow[]>([]);
+  const [storyChapters, setStoryChapters] = useState<StoryChapterRow[]>([]);
+  const [storyKudos, setStoryKudos] = useState<StoryKudosRow[]>([]);
+  const [storyComments, setStoryComments] = useState<StoryCommentRow[]>([]);
+  const [storiesLoading, setStoriesLoading] = useState(false);
+  const [storiesError, setStoriesError] = useState("");
+  const [storiesRefresh, setStoriesRefresh] = useState(0);
+  const [storySearch, setStorySearch] = useState("");
+  const [storyTagFilter, setStoryTagFilter] = useState("Alle");
+  const [selectedStoryId, setSelectedStoryId] = useState<string | null>(null);
+  const [selectedStoryChapterId, setSelectedStoryChapterId] = useState<
+    string | null
+  >(null);
+  const [showStoryEditor, setShowStoryEditor] = useState(false);
+  const [editingStoryId, setEditingStoryId] = useState<string | null>(null);
+  const [storyTitle, setStoryTitle] = useState("");
+  const [storyDescription, setStoryDescription] = useState("");
+  const [storyFandom, setStoryFandom] = useState("");
+  const [storyGenre, setStoryGenre] = useState("");
+  const [storyTagsDraft, setStoryTagsDraft] = useState("SFW");
+  const [storyCoverUrl, setStoryCoverUrl] = useState("");
+  const [storySaving, setStorySaving] = useState(false);
+  const [showChapterEditor, setShowChapterEditor] = useState(false);
+  const [editingStoryChapterId, setEditingStoryChapterId] = useState<
+    string | null
+  >(null);
+  const [storyChapterTitle, setStoryChapterTitle] = useState("");
+  const [storyChapterContent, setStoryChapterContent] = useState("");
+  const [storyChapterFormat, setStoryChapterFormat] = useState<
+    "markdown" | "html"
+  >("markdown");
+  const [storyChapterSaving, setStoryChapterSaving] = useState(false);
+  const [storyKudosBusy, setStoryKudosBusy] = useState(false);
+  const [storyCommentDraft, setStoryCommentDraft] = useState("");
+  const [storyCommentSaving, setStoryCommentSaving] = useState(false);
+  const [storyCommentError, setStoryCommentError] = useState("");
   const [characters, setCharacters] = useState<CharacterRow[]>([]);
   const [frames, setFrames] = useState<FrameRow[]>([]);
   const [rpgPosts, setRpgPosts] = useState<RpgPostRow[]>([]);
@@ -1928,6 +2078,19 @@ export default function Home() {
         });
         setIsProfileEditing(false);
         setRpgs([]);
+        setStories([]);
+        setStoryChapters([]);
+        setStoryKudos([]);
+        setStoryComments([]);
+        setStoriesError("");
+        setStoryCommentError("");
+        setSelectedStoryId(null);
+        setSelectedStoryChapterId(null);
+        setShowStoryEditor(false);
+        setShowChapterEditor(false);
+        setEditingStoryId(null);
+        setEditingStoryChapterId(null);
+        setStoryCommentDraft("");
         setCharacters([]);
         setFrames([]);
         setRpgPosts([]);
@@ -2144,6 +2307,103 @@ export default function Home() {
       active = false;
     };
   }, [userEmail, userId]);
+
+  useEffect(() => {
+    if (!supabase || !userId) return;
+
+    const client = supabase;
+    let active = true;
+    const loadStories = async () => {
+      setStoriesLoading(true);
+      setStoriesError("");
+      try {
+        const loadedStories: StoryRow[] = [];
+        for (let offset = 0; ; offset += 500) {
+          const { data, error } = await client
+            .from("stories")
+            .select("*")
+            .order("updated_at", { ascending: false })
+            .range(offset, offset + 499);
+          if (error) throw error;
+          loadedStories.push(...data);
+          if (data.length < 500) break;
+        }
+
+        const loadedChapters: StoryChapterRow[] = [];
+        for (let offset = 0; ; offset += 500) {
+          const { data, error } = await client
+            .from("story_chapters")
+            .select("*")
+            .order("position", { ascending: true })
+            .range(offset, offset + 499);
+          if (error) throw error;
+          loadedChapters.push(...data);
+          if (data.length < 500) break;
+        }
+
+        const loadedKudos: StoryKudosRow[] = [];
+        for (let offset = 0; ; offset += 500) {
+          const { data, error } = await client
+            .from("story_kudos")
+            .select("*")
+            .range(offset, offset + 499);
+          if (error) throw error;
+          loadedKudos.push(...data);
+          if (data.length < 500) break;
+        }
+        if (!active) return;
+        setStories(loadedStories);
+        setStoryChapters(loadedChapters);
+        setStoryKudos(loadedKudos);
+      } catch (error: unknown) {
+        if (!active) return;
+        setStoriesError(
+          error instanceof Error
+            ? error.message
+            : "Geschichten konnten nicht geladen werden.",
+        );
+      } finally {
+        if (active) setStoriesLoading(false);
+      }
+    };
+    void loadStories();
+
+    return () => {
+      active = false;
+    };
+  }, [storiesRefresh, userId]);
+
+  useEffect(() => {
+    if (!supabase || !userId || !selectedStoryChapterId) return;
+
+    const client = supabase;
+    let active = true;
+    const loadStoryComments = async () => {
+      try {
+        const { data, error } = await client
+          .from("story_comments")
+          .select("*")
+          .eq("chapter_id", selectedStoryChapterId)
+          .order("created_at", { ascending: true });
+        if (!active) return;
+        if (error) throw error;
+        setStoryComments(data);
+        setStoryCommentError("");
+      } catch (error: unknown) {
+        if (!active) return;
+        setStoryCommentError(
+          error instanceof Error
+            ? error.message
+            : "Kommentare konnten nicht geladen werden.",
+        );
+      }
+    };
+    void loadStoryComments();
+
+    return () => {
+      active = false;
+    };
+  }, [selectedStoryChapterId, userId]);
 
   useEffect(() => {
     if (!supabase || !userId || !leftOpen || leftTab !== "board") return;
@@ -3397,6 +3657,407 @@ export default function Home() {
     );
   };
 
+  const resetStoryEditor = () => {
+    setShowStoryEditor(false);
+    setEditingStoryId(null);
+    setStoryTitle("");
+    setStoryDescription("");
+    setStoryFandom("");
+    setStoryGenre("");
+    setStoryTagsDraft("SFW");
+    setStoryCoverUrl("");
+  };
+
+  const openNewStoryEditor = () => {
+    setStoriesError("");
+    setEditingStoryId(null);
+    setStoryTitle("");
+    setStoryDescription("");
+    setStoryFandom("");
+    setStoryGenre("");
+    setStoryTagsDraft("SFW");
+    setStoryCoverUrl("");
+    setShowStoryEditor(true);
+  };
+
+  const openStory = (story: StoryRow) => {
+    const chapters = storyChapters
+      .filter((chapter) => chapter.story_id === story.id)
+      .sort((a, b) => a.position - b.position);
+    setSelectedStoryId(story.id);
+    setSelectedStoryChapterId(chapters[0]?.id ?? null);
+    setStoryComments([]);
+    setStoryCommentError("");
+    setStoriesError("");
+    setShowChapterEditor(false);
+  };
+
+  const openEditStoryEditor = (story: StoryRow) => {
+    setStoriesError("");
+    setEditingStoryId(story.id);
+    setStoryTitle(story.title);
+    setStoryDescription(story.description);
+    setStoryFandom(story.fandom);
+    setStoryGenre(story.genre);
+    setStoryTagsDraft(story.tags.join(", "));
+    setStoryCoverUrl(story.cover_url ?? "");
+    setShowStoryEditor(true);
+  };
+
+  const saveStory = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!supabase || !userId) {
+      setStoriesError("Zum Speichern einer Geschichte musst du angemeldet sein.");
+      return;
+    }
+
+    setStorySaving(true);
+    setStoriesError("");
+    try {
+      const values = {
+        title: storyTitle.trim(),
+        description: storyDescription.trim(),
+        fandom: storyFandom.trim(),
+        genre: storyGenre.trim(),
+        tags: storyTagsDraft
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter(Boolean),
+        cover_url: normalizeStoryCoverUrl(storyCoverUrl),
+      };
+      const result = editingStoryId
+        ? await supabase
+            .from("stories")
+            .update(values)
+            .eq("id", editingStoryId)
+            .eq("author_id", userId)
+            .select("*")
+            .single()
+        : await supabase
+            .from("stories")
+            .insert({ ...values, author_id: userId, is_published: false })
+            .select("*")
+            .single();
+      if (result.error) throw result.error;
+      setStories((current) =>
+        editingStoryId
+          ? current.map((story) =>
+              story.id === result.data.id ? result.data : story,
+            )
+          : [result.data, ...current],
+      );
+      setSelectedStoryId(result.data.id);
+      setSelectedStoryChapterId(null);
+      resetStoryEditor();
+      setActionMessage(
+        editingStoryId
+          ? "Geschichte wurde gespeichert."
+          : "Geschichte wurde als Entwurf angelegt. Füge jetzt Kapitel hinzu.",
+      );
+    } catch (error: unknown) {
+      setStoriesError(
+        error instanceof Error
+          ? error.message
+          : "Die Geschichte konnte nicht gespeichert werden.",
+      );
+    } finally {
+      setStorySaving(false);
+    }
+  };
+
+  const deleteStory = async (story: StoryRow) => {
+    if (!supabase || !userId) {
+      setStoriesError("Zum Löschen musst du angemeldet sein.");
+      return;
+    }
+    if (
+      !window.confirm(
+        `„${story.title}“ und alle Kapitel, Kudos und Kommentare wirklich löschen?`,
+      )
+    ) {
+      return;
+    }
+    setStorySaving(true);
+    setStoriesError("");
+    try {
+      const { data, error } = await supabase
+        .from("stories")
+        .delete()
+        .eq("id", story.id)
+        .eq("author_id", userId)
+        .select("id")
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error("Die Geschichte wurde nicht gefunden.");
+      setStories((current) => current.filter((item) => item.id !== story.id));
+      setStoryChapters((current) =>
+        current.filter((chapter) => chapter.story_id !== story.id),
+      );
+      setStoryKudos((current) =>
+        current.filter((kudos) => kudos.story_id !== story.id),
+      );
+      setStoryComments((current) =>
+        current.filter((comment) => comment.story_id !== story.id),
+      );
+      setSelectedStoryId(null);
+      setSelectedStoryChapterId(null);
+      setActionMessage("Geschichte und zugehörige Inhalte wurden gelöscht.");
+    } catch (error: unknown) {
+      setStoriesError(
+        error instanceof Error
+          ? error.message
+          : "Die Geschichte konnte nicht gelöscht werden.",
+      );
+    } finally {
+      setStorySaving(false);
+    }
+  };
+
+  const toggleStoryPublished = async (story: StoryRow) => {
+    if (!supabase || !userId) {
+      setStoriesError("Zum Veröffentlichen musst du angemeldet sein.");
+      return;
+    }
+    if (!story.is_published && !storyChapters.some((chapter) => chapter.story_id === story.id)) {
+      setStoriesError("Füge mindestens ein Kapitel hinzu, bevor du veröffentlichst.");
+      return;
+    }
+    setStorySaving(true);
+    setStoriesError("");
+    try {
+      const { data, error } = await supabase
+        .from("stories")
+        .update({ is_published: !story.is_published })
+        .eq("id", story.id)
+        .eq("author_id", userId)
+        .select("*")
+        .single();
+      if (error) throw error;
+      setStories((current) =>
+        current.map((item) => (item.id === data.id ? data : item)),
+      );
+      setActionMessage(
+        data.is_published
+          ? "Deine Geschichte ist jetzt veröffentlicht."
+          : "Deine Geschichte ist jetzt ein privater Entwurf.",
+      );
+    } catch (error: unknown) {
+      setStoriesError(
+        error instanceof Error
+          ? error.message
+          : "Der Veröffentlichungsstatus konnte nicht geändert werden.",
+      );
+    } finally {
+      setStorySaving(false);
+    }
+  };
+
+  const openNewStoryChapterEditor = () => {
+    setStoriesError("");
+    setEditingStoryChapterId(null);
+    setStoryChapterTitle("");
+    setStoryChapterContent("");
+    setStoryChapterFormat("markdown");
+    setShowChapterEditor(true);
+  };
+
+  const openEditStoryChapterEditor = (chapter: StoryChapterRow) => {
+    setStoriesError("");
+    setEditingStoryChapterId(chapter.id);
+    setStoryChapterTitle(chapter.title);
+    setStoryChapterContent(chapter.content);
+    setStoryChapterFormat(chapter.content_format);
+    setShowChapterEditor(true);
+  };
+
+  const saveStoryChapter = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!supabase || !userId || !selectedStoryId) {
+      setStoriesError("Zum Speichern eines Kapitels musst du angemeldet sein.");
+      return;
+    }
+    setStoryChapterSaving(true);
+    setStoriesError("");
+    try {
+      const result = editingStoryChapterId
+        ? await supabase
+            .from("story_chapters")
+            .update({
+              title: storyChapterTitle.trim(),
+              content: storyChapterContent,
+              content_format: storyChapterFormat,
+            })
+            .eq("id", editingStoryChapterId)
+            .select("*")
+            .single()
+        : await supabase
+            .from("story_chapters")
+            .insert({
+              story_id: selectedStoryId,
+              position:
+                Math.max(
+                  0,
+                  ...storyChapters
+                    .filter((chapter) => chapter.story_id === selectedStoryId)
+                    .map((chapter) => chapter.position),
+                ) + 1,
+              title: storyChapterTitle.trim(),
+              content: storyChapterContent,
+              content_format: storyChapterFormat,
+            })
+            .select("*")
+            .single();
+      if (result.error) throw result.error;
+      setStoryChapters((current) =>
+        editingStoryChapterId
+          ? current.map((chapter) =>
+              chapter.id === result.data.id ? result.data : chapter,
+            )
+          : [...current, result.data].sort((a, b) => a.position - b.position),
+      );
+      setSelectedStoryChapterId(result.data.id);
+      setStoryComments([]);
+      setShowChapterEditor(false);
+      setEditingStoryChapterId(null);
+      setActionMessage(
+        editingStoryChapterId ? "Kapitel wurde gespeichert." : "Kapitel wurde hinzugefügt.",
+      );
+    } catch (error: unknown) {
+      setStoriesError(
+        error instanceof Error
+          ? error.message
+          : "Das Kapitel konnte nicht gespeichert werden.",
+      );
+    } finally {
+      setStoryChapterSaving(false);
+    }
+  };
+
+  const deleteStoryChapter = async (chapter: StoryChapterRow) => {
+    if (!supabase || !userId) {
+      setStoriesError("Zum Löschen musst du angemeldet sein.");
+      return;
+    }
+    const story = stories.find((item) => item.id === chapter.story_id);
+    if (
+      story?.is_published &&
+      storyChapters.filter((item) => item.story_id === story.id).length === 1
+    ) {
+      setStoriesError(
+        "Ziehe die Veröffentlichung zurück, bevor du das letzte Kapitel löschst.",
+      );
+      return;
+    }
+    if (!window.confirm(`Kapitel „${chapter.title}“ wirklich löschen?`)) return;
+    setStoryChapterSaving(true);
+    setStoriesError("");
+    try {
+      const { data, error } = await supabase
+        .from("story_chapters")
+        .delete()
+        .eq("id", chapter.id)
+        .select("id")
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error("Das Kapitel wurde nicht gefunden.");
+      const remaining = storyChapters
+        .filter((item) => item.story_id === chapter.story_id && item.id !== chapter.id)
+        .sort((a, b) => a.position - b.position);
+      setStoryChapters((current) =>
+        current.filter((item) => item.id !== chapter.id),
+      );
+      setStoryComments((current) =>
+        current.filter((comment) => comment.chapter_id !== chapter.id),
+      );
+      if (selectedStoryChapterId === chapter.id) {
+        setSelectedStoryChapterId(remaining[0]?.id ?? null);
+      }
+      setActionMessage("Kapitel wurde gelöscht.");
+    } catch (error: unknown) {
+      setStoriesError(
+        error instanceof Error
+          ? error.message
+          : "Das Kapitel konnte nicht gelöscht werden.",
+      );
+    } finally {
+      setStoryChapterSaving(false);
+    }
+  };
+
+  const toggleStoryKudos = async (story: StoryRow) => {
+    if (!supabase || !userId || storyKudosBusy) return;
+    setStoryKudosBusy(true);
+    setStoriesError("");
+    const existing = storyKudos.find(
+      (kudos) => kudos.story_id === story.id && kudos.user_id === userId,
+    );
+    try {
+      if (existing) {
+        const { error } = await supabase
+          .from("story_kudos")
+          .delete()
+          .eq("story_id", story.id)
+          .eq("user_id", userId);
+        if (error) throw error;
+        setStoryKudos((current) =>
+          current.filter(
+            (kudos) =>
+              kudos.story_id !== story.id || kudos.user_id !== userId,
+          ),
+        );
+      } else {
+        const { data, error } = await supabase
+          .from("story_kudos")
+          .insert({ story_id: story.id, user_id: userId })
+          .select("*")
+          .single();
+        if (error) throw error;
+        setStoryKudos((current) => [...current, data]);
+      }
+    } catch (error: unknown) {
+      setStoriesError(
+        error instanceof Error
+          ? error.message
+          : "Kudos konnten nicht gespeichert werden.",
+      );
+    } finally {
+      setStoryKudosBusy(false);
+    }
+  };
+
+  const submitStoryComment = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!supabase || !userId || !selectedStoryId || !selectedStoryChapterId) {
+      setStoryCommentError("Zum Kommentieren musst du angemeldet sein.");
+      return;
+    }
+    setStoryCommentSaving(true);
+    setStoryCommentError("");
+    try {
+      const { data, error } = await supabase
+        .from("story_comments")
+        .insert({
+          story_id: selectedStoryId,
+          chapter_id: selectedStoryChapterId,
+          user_id: userId,
+          content: storyCommentDraft.trim(),
+        })
+        .select("*")
+        .single();
+      if (error) throw error;
+      setStoryComments((current) => [...current, data]);
+      setStoryCommentDraft("");
+    } catch (error: unknown) {
+      setStoryCommentError(
+        error instanceof Error
+          ? error.message
+          : "Der Kommentar konnte nicht gespeichert werden.",
+      );
+    } finally {
+      setStoryCommentSaving(false);
+    }
+  };
+
   const closeTab = (tab: TabId) => {
     const tabIndex = tabs.indexOf(tab);
     const remainingTabs = tabs.filter((openTabId) => openTabId !== tab);
@@ -4205,6 +4866,56 @@ export default function Home() {
           icon: Gamepad2,
         }
       : tabInfo[tab];
+  const selectedStory = stories.find((story) => story.id === selectedStoryId);
+  const selectedStoryChapters = storyChapters
+    .filter((chapter) => chapter.story_id === selectedStoryId)
+    .sort((a, b) => a.position - b.position);
+  const selectedStoryChapter =
+    selectedStoryChapters.find(
+      (chapter) => chapter.id === selectedStoryChapterId,
+    ) ??
+    selectedStoryChapters[0] ??
+    null;
+  const isStoryOwner = selectedStory?.author_id === userId;
+  const hasStoryKudos = Boolean(
+    selectedStory &&
+      storyKudos.some(
+        (kudos) =>
+          kudos.story_id === selectedStory.id && kudos.user_id === userId,
+      ),
+  );
+  const storyTagOptions = [
+    ...new Set([
+      "SFW",
+      "NSFW",
+      "Oneshot",
+      "Mehrteilig",
+      ...stories.flatMap((story) => story.tags),
+    ]),
+  ].sort((a, b) => a.localeCompare(b, "de"));
+  const visibleStories = stories.filter((story) => {
+    if (!story.is_published && story.author_id !== userId) return false;
+    const author = profilesById.get(story.author_id);
+    const searchable = [
+      story.title,
+      story.description,
+      story.fandom,
+      story.genre,
+      story.tags.join(" "),
+      author?.display_name,
+      author?.username,
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    return (
+      searchable.includes(storySearch.trim().toLowerCase()) &&
+      (storyTagFilter === "Alle" ||
+        story.tags.some(
+          (tag) => tag.toLowerCase() === storyTagFilter.toLowerCase(),
+        ))
+    );
+  });
   const profileDisplayName =
     profile.display_name || userEmail.split("@")[0] || "Lorelia";
   const characterSheetOwnerId =
@@ -4787,9 +5498,10 @@ export default function Home() {
                   </div>
                 </section>
 
-                <section className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+                <section className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-7">
                   {[
                     { label: "RPGs", icon: BookOpen, action: () => openTab("rpgs") },
+                    { label: "Geschichten", icon: Feather, action: () => openTab("stories") },
                     { label: "PNs", icon: Mail, action: openInbox },
                     { label: "Mein Profil", icon: Users, action: () => openTab("profile") },
                     { label: "Vault", icon: Shield, action: () => openRightSidebar("vault") },
@@ -7085,6 +7797,793 @@ export default function Home() {
                     <Pencil size={18} />
                   </button>
                 </div>
+              </div>
+            )}
+
+            {activeTab === "stories" && (
+              <div className="mx-auto max-w-[1100px] space-y-3 pb-20">
+                {storiesError && (
+                  <div role="alert" className="border border-[#f87171] bg-[#351a22] px-3 py-2 text-[11px] text-[#fecaca]">
+                    Geschichten: {storiesError}
+                  </div>
+                )}
+                {selectedStory ? (
+                  <article className="space-y-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <RetroButton
+                        type="button"
+                        onClick={() => {
+                          setSelectedStoryId(null);
+                          setSelectedStoryChapterId(null);
+                          setStoryComments([]);
+                          setStoriesError("");
+                        }}
+                        className="flex items-center gap-1"
+                      >
+                        <ArrowLeft size={13} /> Geschichten
+                      </RetroButton>
+                      <span className="min-w-0 flex-1" />
+                      {isStoryOwner && (
+                        <>
+                          <RetroButton
+                            type="button"
+                            onClick={() => openEditStoryEditor(selectedStory)}
+                            className="flex items-center gap-1"
+                          >
+                            <Pencil size={13} /> Bearbeiten
+                          </RetroButton>
+                          <RetroButton
+                            type="button"
+                            disabled={
+                              storySaving ||
+                              (!selectedStory.is_published &&
+                                selectedStoryChapters.length === 0)
+                            }
+                            onClick={() =>
+                              void toggleStoryPublished(selectedStory)
+                            }
+                            className="flex items-center gap-1"
+                            pressed={!selectedStory.is_published}
+                          >
+                            {selectedStory.is_published
+                              ? "Veröffentlichung zurückziehen"
+                              : "Geschichte veröffentlichen"}
+                          </RetroButton>
+                          <RetroButton
+                            type="button"
+                            disabled={storySaving}
+                            onClick={() => void deleteStory(selectedStory)}
+                            className="flex items-center gap-1 text-[#fecaca]"
+                          >
+                            <Trash2 size={13} /> Löschen
+                          </RetroButton>
+                        </>
+                      )}
+                    </div>
+                    <header className={`${raised} overflow-hidden`}>
+                      <div className="relative h-48 overflow-hidden bg-[#1f2b44] sm:h-64">
+                        {selectedStory.cover_url && (
+                          <CroppedImageLayer value={selectedStory.cover_url} />
+                        )}
+                        <div className="absolute inset-0 bg-gradient-to-t from-[#0c0f17] via-[#0c0f17]/50 to-transparent" />
+                        <div className="absolute inset-x-4 bottom-4">
+                          {!selectedStory.is_published && (
+                            <span className="mb-2 inline-flex border border-[#f59e0b] bg-[#422006] px-2 py-1 text-[10px] font-bold text-[#fde68a]">
+                              ENTWURF · nur für dich sichtbar
+                            </span>
+                          )}
+                          <h1 className="text-xl font-bold text-white sm:text-3xl">
+                            {selectedStory.title}
+                          </h1>
+                          <p className="mt-1 text-[11px] text-[#cbd5e1]">
+                            {selectedStory.fandom || "Eigenes Universum"}
+                            {selectedStory.genre
+                              ? ` · ${selectedStory.genre}`
+                              : ""}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="space-y-2 p-3 sm:p-4">
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#94a3b8]">
+                          <Avatar
+                            initials={(
+                              profilesById.get(selectedStory.author_id)
+                                ?.display_name ||
+                              profilesById.get(selectedStory.author_id)
+                                ?.username ||
+                              "L"
+                            )
+                              .slice(0, 2)
+                              .toUpperCase()}
+                            imageUrl={
+                              profilesById.get(selectedStory.author_id)
+                                ?.avatar_url
+                            }
+                            size="size-7"
+                          />
+                          <span className="mr-auto">
+                            von{" "}
+                            <strong className="text-[#eef2ff]">
+                              {profilesById.get(selectedStory.author_id)
+                                ?.display_name ||
+                                profilesById.get(selectedStory.author_id)
+                                  ?.username ||
+                                "Lorelia-Mitglied"}
+                            </strong>
+                          </span>
+                          <span>
+                            {selectedStoryChapters.length}{" "}
+                            {selectedStoryChapters.length === 1
+                              ? "Kapitel"
+                              : "Kapitel"}
+                          </span>
+                          {selectedStory.is_published && (
+                            <RetroButton
+                              type="button"
+                              disabled={storyKudosBusy}
+                              aria-pressed={hasStoryKudos}
+                              onClick={() =>
+                                void toggleStoryKudos(selectedStory)
+                              }
+                              className={`flex items-center gap-1 ${
+                                hasStoryKudos
+                                  ? "border-t-[#f87171] border-l-[#f87171] bg-[#7f1d1d]"
+                                  : ""
+                              }`}
+                            >
+                              <Heart
+                                size={13}
+                                className={
+                                  hasStoryKudos
+                                    ? "fill-[#f87171] text-[#fecaca]"
+                                    : ""
+                                }
+                              />
+                              Kudos{" "}
+                              {
+                                storyKudos.filter(
+                                  (kudos) =>
+                                    kudos.story_id === selectedStory.id,
+                                ).length
+                              }
+                            </RetroButton>
+                          )}
+                        </div>
+                        {selectedStory.description && (
+                          <p className="whitespace-pre-wrap text-[12px] leading-5 text-[#cbd5e1]">
+                            {selectedStory.description}
+                          </p>
+                        )}
+                        <div className="flex flex-wrap gap-1.5">
+                          {selectedStory.tags.map((tag) => (
+                            <span
+                              key={tag}
+                              className={`border px-2 py-0.5 text-[9px] font-bold ${
+                                tag.toUpperCase() === "NSFW"
+                                  ? "border-[#991b1b] bg-[#7f1d1d] text-[#fecaca]"
+                                  : tag.toUpperCase() === "SFW"
+                                    ? "border-[#166534] bg-[#14532d] text-[#bbf7d0]"
+                                    : "border-[#2f3e63] bg-[#0c0f17] text-[#bfdbfe]"
+                              }`}
+                            >
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    </header>
+
+                    <div className="grid gap-3 lg:grid-cols-[240px_minmax(0,1fr)]">
+                      <aside className={`${raised} h-fit p-3`}>
+                        <div className="mb-2 flex items-center gap-2">
+                          <h2 className="flex-1 font-bold">Kapitel</h2>
+                          <span className="text-[10px] text-[#94a3b8]">
+                            {selectedStoryChapters.length}
+                          </span>
+                        </div>
+                        <div className="space-y-1">
+                          {selectedStoryChapters.map((chapter) => (
+                            <button
+                              key={chapter.id}
+                              type="button"
+                              aria-current={
+                                selectedStoryChapter?.id === chapter.id
+                                  ? "page"
+                                  : undefined
+                              }
+                              onClick={() => {
+                                setSelectedStoryChapterId(chapter.id);
+                                setStoryComments([]);
+                                setStoryCommentError("");
+                              }}
+                              className={`flex w-full items-center gap-2 border px-2 py-2 text-left text-[11px] ${
+                                selectedStoryChapter?.id === chapter.id
+                                  ? "border-[#60a5fa] bg-[#14213a] text-[#eef2ff]"
+                                  : "border-[#2f3e63] bg-[#0c0f17] text-[#cbd5e1] hover:border-[#60a5fa]"
+                              }`}
+                            >
+                              <span className="text-[9px] text-[#60a5fa]">
+                                {String(chapter.position).padStart(2, "0")}
+                              </span>
+                              <span className="min-w-0 flex-1 truncate">
+                                {chapter.title}
+                              </span>
+                              <ChevronRight size={12} />
+                            </button>
+                          ))}
+                        </div>
+                        {isStoryOwner && (
+                          <RetroButton
+                            type="button"
+                            onClick={openNewStoryChapterEditor}
+                            className="mt-2 flex w-full items-center justify-center gap-1"
+                          >
+                            <Plus size={13} /> Kapitel hinzufügen
+                          </RetroButton>
+                        )}
+                        {selectedStoryChapters.length === 0 && (
+                          <p className="mt-2 text-[10px] leading-4 text-[#94a3b8]">
+                            {isStoryOwner
+                              ? "Füge ein Kapitel hinzu, um deine Geschichte veröffentlichen zu können."
+                              : "Für diese Geschichte gibt es noch keine Kapitel."}
+                          </p>
+                        )}
+                      </aside>
+
+                      <div className="min-w-0 space-y-3">
+                        {showChapterEditor && isStoryOwner && (
+                          <form
+                            onSubmit={saveStoryChapter}
+                            className={`${raised} space-y-2 p-3`}
+                          >
+                            <h2 className="font-bold">
+                              {editingStoryChapterId
+                                ? "Kapitel bearbeiten"
+                                : "Neues Kapitel"}
+                            </h2>
+                            <label className="flex flex-col gap-1 text-[10px] font-bold">
+                              Kapiteltitel
+                              <input
+                                required
+                                maxLength={160}
+                                value={storyChapterTitle}
+                                onChange={(event) =>
+                                  setStoryChapterTitle(event.target.value)
+                                }
+                                className={`${inset} h-9 px-2 text-xs font-normal`}
+                              />
+                            </label>
+                            <label className="flex flex-col gap-1 text-[10px] font-bold">
+                              Schreibformat
+                              <select
+                                value={storyChapterFormat}
+                                onChange={(event) =>
+                                  setStoryChapterFormat(
+                                    event.target.value as "markdown" | "html",
+                                  )
+                                }
+                                className={`${inset} h-9 px-2 text-xs font-normal`}
+                              >
+                                <option value="markdown">Markdown</option>
+                                <option value="html">HTML</option>
+                              </select>
+                            </label>
+                            <label className="flex flex-col gap-1 text-[10px] font-bold">
+                              Kapiteltext
+                              <textarea
+                                required
+                                maxLength={100000}
+                                rows={14}
+                                value={storyChapterContent}
+                                onChange={(event) =>
+                                  setStoryChapterContent(event.target.value)
+                                }
+                                spellCheck={storyChapterFormat === "markdown"}
+                                className={`${inset} resize-y p-3 font-mono text-[11px] font-normal leading-5`}
+                                placeholder={
+                                  storyChapterFormat === "markdown"
+                                    ? "# Kapitelüberschrift\n\nDeine Geschichte beginnt hier ..."
+                                    : "<article><h1>Kapitelüberschrift</h1><p>Deine Geschichte beginnt hier ...</p></article>"
+                                }
+                              />
+                            </label>
+                            <p className="text-[10px] leading-4 text-[#94a3b8]">
+                              HTML wird in einer isolierten Vorschau ohne
+                              Skriptausführung angezeigt.
+                            </p>
+                            <div className="flex flex-wrap gap-2">
+                              <RetroButton
+                                type="submit"
+                                pressed
+                                disabled={
+                                  storyChapterSaving ||
+                                  !storyChapterTitle.trim() ||
+                                  !storyChapterContent.trim()
+                                }
+                                className="flex items-center gap-1"
+                              >
+                                <Check size={13} />{" "}
+                                {storyChapterSaving
+                                  ? "Speichert ..."
+                                  : "Kapitel speichern"}
+                              </RetroButton>
+                              <RetroButton
+                                type="button"
+                                onClick={() => setShowChapterEditor(false)}
+                              >
+                                Abbrechen
+                              </RetroButton>
+                            </div>
+                          </form>
+                        )}
+
+                        {selectedStoryChapter ? (
+                          <>
+                            <section className={`${raised} overflow-hidden`}>
+                              <header className="flex flex-wrap items-center gap-2 border-b border-[#2f3e63] bg-[#161d2e] p-3">
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-[9px] font-bold uppercase tracking-widest text-[#60a5fa]">
+                                    Kapitel {selectedStoryChapter.position}
+                                  </p>
+                                  <h2 className="text-base font-bold">
+                                    {selectedStoryChapter.title}
+                                  </h2>
+                                </div>
+                                {isStoryOwner && (
+                                  <>
+                                    <RetroButton
+                                      type="button"
+                                      onClick={() =>
+                                        openEditStoryChapterEditor(
+                                          selectedStoryChapter,
+                                        )
+                                      }
+                                      className="flex items-center gap-1"
+                                    >
+                                      <Pencil size={12} /> Bearbeiten
+                                    </RetroButton>
+                                    <RetroButton
+                                      type="button"
+                                      disabled={
+                                        storyChapterSaving ||
+                                        (selectedStory.is_published &&
+                                          selectedStoryChapters.length === 1)
+                                      }
+                                      title={
+                                        selectedStory.is_published &&
+                                        selectedStoryChapters.length === 1
+                                          ? "Ziehe zuerst die Veröffentlichung zurück."
+                                          : undefined
+                                      }
+                                      onClick={() =>
+                                        void deleteStoryChapter(
+                                          selectedStoryChapter,
+                                        )
+                                      }
+                                      className="flex items-center gap-1 text-[#fecaca]"
+                                    >
+                                      <Trash2 size={12} /> Löschen
+                                    </RetroButton>
+                                  </>
+                                )}
+                              </header>
+                              <iframe
+                                title={`${selectedStory.title} – ${selectedStoryChapter.title}`}
+                                srcDoc={renderStoryDocument(
+                                  selectedStoryChapter,
+                                )}
+                                sandbox=""
+                                className="h-[70vh] min-h-[480px] w-full border-0 bg-[#0c0f17]"
+                              />
+                            </section>
+                            {selectedStory.is_published && (
+                              <section className={`${raised} space-y-3 p-3`}>
+                                <h2 className="flex items-center gap-2 font-bold">
+                                  <MessageCircle
+                                    size={14}
+                                    className="text-[#60a5fa]"
+                                  />
+                                  Kommentare
+                                </h2>
+                                {storyCommentError && (
+                                  <p
+                                    role="alert"
+                                    className="text-[11px] text-[#fca5a5]"
+                                  >
+                                    {storyCommentError}
+                                  </p>
+                                )}
+                                <div className="space-y-2">
+                                  {storyComments.map((comment) => {
+                                    const author = profilesById.get(
+                                      comment.user_id,
+                                    );
+                                    return (
+                                      <article
+                                        key={comment.id}
+                                        className={`${inset} p-2`}
+                                      >
+                                        <div className="mb-1 flex items-center gap-2 text-[10px]">
+                                          <strong>
+                                            {author?.display_name ||
+                                              author?.username ||
+                                              "Lorelia-Mitglied"}
+                                          </strong>
+                                          <time className="text-[#64748b]">
+                                            {new Date(
+                                              comment.created_at,
+                                            ).toLocaleString("de-DE")}
+                                          </time>
+                                        </div>
+                                        <p className="whitespace-pre-wrap text-[11px] leading-5 text-[#cbd5e1]">
+                                          {comment.content}
+                                        </p>
+                                      </article>
+                                    );
+                                  })}
+                                  {storyComments.length === 0 && (
+                                    <p className="text-[11px] text-[#94a3b8]">
+                                      Noch keine Kommentare. Schreib den ersten!
+                                    </p>
+                                  )}
+                                </div>
+                                <form
+                                  onSubmit={submitStoryComment}
+                                  className="space-y-2"
+                                >
+                                  <label
+                                    htmlFor="story-comment"
+                                    className="sr-only"
+                                  >
+                                    Kommentar schreiben
+                                  </label>
+                                  <textarea
+                                    id="story-comment"
+                                    required
+                                    maxLength={4000}
+                                    rows={3}
+                                    value={storyCommentDraft}
+                                    onChange={(event) =>
+                                      setStoryCommentDraft(
+                                        event.target.value,
+                                      )
+                                    }
+                                    className={`${inset} w-full resize-y p-2 text-[11px]`}
+                                    placeholder="Dein Kommentar ..."
+                                  />
+                                  <RetroButton
+                                    type="submit"
+                                    pressed
+                                    disabled={
+                                      storyCommentSaving ||
+                                      !storyCommentDraft.trim()
+                                    }
+                                    className="flex items-center gap-1"
+                                  >
+                                    <Send size={12} />
+                                    {storyCommentSaving
+                                      ? "Wird gesendet ..."
+                                      : "Kommentar senden"}
+                                  </RetroButton>
+                                </form>
+                              </section>
+                            )}
+                          </>
+                        ) : (
+                          <div
+                            className={`${inset} grid min-h-56 place-items-center p-6 text-center text-[11px] text-[#94a3b8]`}
+                          >
+                            {isStoryOwner
+                              ? "Erstelle dein erstes Kapitel über „Kapitel hinzufügen“."
+                              : "Dieses Werk hat noch kein Kapitel."}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </article>
+                ) : (
+                  <>
+                    <header className="flex flex-wrap items-center gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#60a5fa]">
+                          Lorelia-Bibliothek
+                        </p>
+                        <h1 className="text-lg font-bold">Geschichten</h1>
+                        <p className="text-[11px] text-[#94a3b8]">
+                          Solo-Geschichten, Fanfiktion und neue Kapitel aus der Community.
+                        </p>
+                      </div>
+                      <RetroButton
+                        type="button"
+                        onClick={() =>
+                          setStoriesRefresh((current) => current + 1)
+                        }
+                        disabled={storiesLoading}
+                        className="flex items-center gap-1"
+                      >
+                        <RefreshCw
+                          size={13}
+                          className={storiesLoading ? "animate-spin" : ""}
+                        />
+                        Aktualisieren
+                      </RetroButton>
+                      <RetroButton
+                        type="button"
+                        pressed
+                        onClick={openNewStoryEditor}
+                        className="flex items-center gap-1"
+                      >
+                        <Plus size={13} /> Neue Geschichte
+                      </RetroButton>
+                    </header>
+                    <section className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_220px]">
+                      <label className={`${inset} flex h-10 items-center gap-2 px-3`}>
+                        <Search
+                          size={14}
+                          aria-hidden="true"
+                          className="shrink-0 text-[#94a3b8]"
+                        />
+                        <input
+                          type="search"
+                          aria-label="Geschichten durchsuchen"
+                          placeholder="Titel, Autor, Fandom oder Genre suchen"
+                          value={storySearch}
+                          onChange={(event) =>
+                            setStorySearch(event.target.value)
+                          }
+                          className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-[#64748b]"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1 text-[9px] font-bold uppercase tracking-wide text-[#94a3b8]">
+                        Tag filtern
+                        <select
+                          value={storyTagFilter}
+                          onChange={(event) =>
+                            setStoryTagFilter(event.target.value)
+                          }
+                          className={`${inset} h-10 px-2 text-xs font-normal normal-case tracking-normal`}
+                        >
+                          <option value="Alle">Alle Tags</option>
+                          {storyTagOptions.map((tag) => (
+                            <option key={tag} value={tag}>
+                              {tag}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </section>
+                    {storiesLoading && (
+                      <p className="py-3 text-center text-[11px] text-[#94a3b8]">
+                        Geschichten werden geladen ...
+                      </p>
+                    )}
+                    <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                      {visibleStories.map((story) => {
+                        const author = profilesById.get(story.author_id);
+                        const chapterCount = storyChapters.filter(
+                          (chapter) => chapter.story_id === story.id,
+                        ).length;
+                        const kudosCount = storyKudos.filter(
+                          (kudos) => kudos.story_id === story.id,
+                        ).length;
+                        return (
+                          <button
+                            key={story.id}
+                            type="button"
+                            onClick={() => openStory(story)}
+                            className={`${raised} group overflow-hidden text-left transition-colors hover:border-t-[#60a5fa] hover:border-l-[#60a5fa] hover:bg-[#1b2942] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#60a5fa]`}
+                          >
+                            <div className="relative aspect-[16/8] overflow-hidden bg-[#1f2b44]">
+                              {story.cover_url && (
+                                <CroppedImageLayer value={story.cover_url} />
+                              )}
+                              <div className="absolute inset-0 bg-gradient-to-t from-[#0c0f17] via-transparent to-transparent" />
+                              {!story.is_published && (
+                                <span className="absolute left-2 top-2 border border-[#f59e0b] bg-[#422006] px-2 py-1 text-[9px] font-bold text-[#fde68a]">
+                                  ENTWURF
+                                </span>
+                              )}
+                              <h2 className="absolute inset-x-3 bottom-2 line-clamp-2 text-base font-bold text-white drop-shadow">
+                                {story.title}
+                              </h2>
+                            </div>
+                            <div className="space-y-2 p-3">
+                              <p className="text-[10px] text-[#94a3b8]">
+                                {story.fandom || "Eigenes Universum"}
+                                {story.genre ? ` · ${story.genre}` : ""}
+                              </p>
+                              {story.description && (
+                                <p className="line-clamp-2 text-[11px] leading-4 text-[#cbd5e1]">
+                                  {story.description}
+                                </p>
+                              )}
+                              <p className="text-[10px] text-[#94a3b8]">
+                                von{" "}
+                                <span className="font-semibold text-[#bfdbfe]">
+                                  {author?.display_name ||
+                                    author?.username ||
+                                    "Lorelia-Mitglied"}
+                                </span>
+                              </p>
+                              <div className="flex min-h-6 flex-wrap gap-1">
+                                {story.tags.map((tag) => (
+                                  <span
+                                    key={tag}
+                                    className={`border px-1.5 py-0.5 text-[9px] font-bold ${
+                                      tag.toUpperCase() === "NSFW"
+                                        ? "border-[#991b1b] bg-[#7f1d1d] text-[#fecaca]"
+                                        : tag.toUpperCase() === "SFW"
+                                          ? "border-[#166534] bg-[#14532d] text-[#bbf7d0]"
+                                          : "border-[#2f3e63] bg-[#0c0f17] text-[#bfdbfe]"
+                                    }`}
+                                  >
+                                    {tag}
+                                  </span>
+                                ))}
+                              </div>
+                              <div className="flex items-center gap-3 border-t border-[#2f3e63] pt-2 text-[10px] text-[#94a3b8]">
+                                <span className="flex items-center gap-1">
+                                  <BookOpen size={12} />
+                                  {chapterCount} Kapitel
+                                </span>
+                                <span className="flex items-center gap-1">
+                                  <Heart size={12} />
+                                  {kudosCount} Kudos
+                                </span>
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </section>
+                    {!storiesLoading && visibleStories.length === 0 && (
+                      <div className={`${inset} p-8 text-center`}>
+                        <Feather
+                          size={24}
+                          className="mx-auto mb-2 text-[#60a5fa]"
+                        />
+                        <p className="text-sm font-bold">
+                          {storySearch || storyTagFilter !== "Alle"
+                            ? "Keine passenden Geschichten gefunden."
+                            : "Noch keine Geschichten in der Bibliothek."}
+                        </p>
+                        <p className="mt-1 text-[11px] text-[#94a3b8]">
+                          Erstelle eine Geschichte und teile deine erste eigene
+                          Erzählung.
+                        </p>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {showStoryEditor && (
+                  <div className="fixed inset-0 z-[90] grid place-items-center bg-[#07090e]/90 p-2 sm:p-5">
+                    <form
+                      onSubmit={saveStory}
+                      className={`${raised} flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden`}
+                    >
+                      <header className="flex items-center gap-2 border-b border-[#2f3e63] bg-[#161d2e] p-3">
+                        <div className="min-w-0 flex-1">
+                          <h2 className="font-bold">
+                            {editingStoryId
+                              ? "Geschichte bearbeiten"
+                              : "Neue Geschichte"}
+                          </h2>
+                          <p className="text-[10px] text-[#94a3b8]">
+                            Neue Geschichten starten als privater Entwurf.
+                          </p>
+                        </div>
+                        <IconButton
+                          icon={X}
+                          label="Geschichten-Editor schließen"
+                          type="button"
+                          onClick={resetStoryEditor}
+                        />
+                      </header>
+                      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+                        <label className="flex flex-col gap-1 text-[10px] font-bold">
+                          Titel
+                          <input
+                            required
+                            maxLength={160}
+                            value={storyTitle}
+                            onChange={(event) =>
+                              setStoryTitle(event.target.value)
+                            }
+                            className={`${inset} h-9 px-2 text-xs font-normal`}
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 text-[10px] font-bold">
+                          Kurzbeschreibung
+                          <textarea
+                            maxLength={3000}
+                            rows={3}
+                            value={storyDescription}
+                            onChange={(event) =>
+                              setStoryDescription(event.target.value)
+                            }
+                            className={`${inset} resize-y p-2 text-xs font-normal`}
+                          />
+                        </label>
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          <label className="flex flex-col gap-1 text-[10px] font-bold">
+                            Fandom / Universum
+                            <input
+                              maxLength={120}
+                              value={storyFandom}
+                              onChange={(event) =>
+                                setStoryFandom(event.target.value)
+                              }
+                              className={`${inset} h-9 px-2 text-xs font-normal`}
+                            />
+                          </label>
+                          <label className="flex flex-col gap-1 text-[10px] font-bold">
+                            Genre
+                            <input
+                              maxLength={80}
+                              value={storyGenre}
+                              onChange={(event) =>
+                                setStoryGenre(event.target.value)
+                              }
+                              className={`${inset} h-9 px-2 text-xs font-normal`}
+                              placeholder="Fantasy, Romance ..."
+                            />
+                          </label>
+                        </div>
+                        <label className="flex flex-col gap-1 text-[10px] font-bold">
+                          Tags, durch Kommas getrennt
+                          <input
+                            value={storyTagsDraft}
+                            onChange={(event) =>
+                              setStoryTagsDraft(event.target.value)
+                            }
+                            className={`${inset} h-9 px-2 text-xs font-normal`}
+                            placeholder="SFW, Oneshot, Mehrteilig"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 text-[10px] font-bold">
+                          Cover-Banner-URL
+                          <input
+                            type="url"
+                            value={storyCoverUrl}
+                            onChange={(event) =>
+                              setStoryCoverUrl(event.target.value)
+                            }
+                            className={`${inset} h-9 px-2 text-xs font-normal`}
+                            placeholder="https://..."
+                          />
+                        </label>
+                        {storiesError && (
+                          <p role="alert" className="text-[11px] text-[#fca5a5]">
+                            {storiesError}
+                          </p>
+                        )}
+                        <p className="text-[10px] leading-4 text-[#94a3b8]">
+                          Ein Kapitel kannst du nach dem Speichern ergänzen.
+                          Veröffentlichen ist möglich, sobald mindestens ein
+                          Kapitel vorhanden ist.
+                        </p>
+                      </div>
+                      <footer className="flex flex-wrap justify-end gap-2 border-t border-[#2f3e63] bg-[#161d2e] p-3">
+                        <RetroButton
+                          type="button"
+                          onClick={resetStoryEditor}
+                        >
+                          Abbrechen
+                        </RetroButton>
+                        <RetroButton
+                          type="submit"
+                          pressed
+                          disabled={storySaving || !storyTitle.trim()}
+                          className="flex items-center gap-1"
+                        >
+                          <Check size={13} />
+                          {storySaving ? "Speichert ..." : "Speichern"}
+                        </RetroButton>
+                      </footer>
+                    </form>
+                  </div>
+                )}
               </div>
             )}
 

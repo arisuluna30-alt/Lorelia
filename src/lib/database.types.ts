@@ -540,6 +540,129 @@ export type Database = {
         };
         Relationships: [];
       };
+      stories: {
+        Row: {
+          id: string;
+          author_id: string;
+          title: string;
+          description: string;
+          fandom: string;
+          genre: string;
+          tags: string[];
+          cover_url: string | null;
+          is_published: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          author_id: string;
+          title: string;
+          description?: string;
+          fandom?: string;
+          genre?: string;
+          tags?: string[];
+          cover_url?: string | null;
+          is_published?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          author_id?: string;
+          title?: string;
+          description?: string;
+          fandom?: string;
+          genre?: string;
+          tags?: string[];
+          cover_url?: string | null;
+          is_published?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      story_chapters: {
+        Row: {
+          id: string;
+          story_id: string;
+          position: number;
+          title: string;
+          content: string;
+          content_format: "markdown" | "html";
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          story_id: string;
+          position?: number;
+          title: string;
+          content: string;
+          content_format?: "markdown" | "html";
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          story_id?: string;
+          position?: number;
+          title?: string;
+          content?: string;
+          content_format?: "markdown" | "html";
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      story_kudos: {
+        Row: {
+          story_id: string;
+          user_id: string;
+          created_at: string;
+        };
+        Insert: {
+          story_id: string;
+          user_id: string;
+          created_at?: string;
+        };
+        Update: {
+          story_id?: string;
+          user_id?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      story_comments: {
+        Row: {
+          id: string;
+          story_id: string;
+          chapter_id: string;
+          user_id: string;
+          content: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          story_id: string;
+          chapter_id: string;
+          user_id: string;
+          content: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          story_id?: string;
+          chapter_id?: string;
+          user_id?: string;
+          content?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {
